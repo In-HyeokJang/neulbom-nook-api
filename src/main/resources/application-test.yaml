@@ -1,0 +1,14 @@
+spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+jwt:
+  secret: test-secret-key-must-be-at-least-256-bits-long-for-hmac-sha256-algorithm
+  access-token-expiry: 3600000
+  refresh-token-expiry: 604800000

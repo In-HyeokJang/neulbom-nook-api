@@ -182,6 +182,8 @@ class UserService(
 // ❌ 이렇게 하지 않는다
 interface UserService { ... }
 class UserServiceImpl : UserService { ... }
+
+
 ```
 
 ### @Transactional 위치
@@ -206,13 +208,29 @@ class UserService {
 class UserController { ... }
 ```
 
-### Kotlin 스타일
+### Kotlin 스타일 및 KDoc 문서화 (필수)
 - `val` 우선, `var` 최소화
 - `data class`로 DTO 정의
 - 확장함수로 유틸 분리
 - null 안전: `?.`, `?:`, `!!` 남발 금지
-- 주석은 한국어
+- **[핵심] KDoc 주석 의무화:** 모든 클래스, 인터페이스, public 메서드, 복잡한 비즈니스 로직에는 반드시 KDoc(`/** ... */`) 형식으로 주석을 작성한다.
+    - 작성 언어: 한국어
+    - 필수 포함 항목: 역할 설명, `@param` (파라미터 설명), `@return` (반환값 설명), `@throws` (예외 처리 설명)
+- 코드 작성 시 KDoc이 누락되면 즉시 코드를 다시 생성하도록 강제한다.
 
+**KDoc 작성 예시:**
+```kotlin
+/**
+ * 기기의 식별키를 기반으로 기기 정보를 조회하고, 온라인 상태로 변경합니다.
+ *
+ * @param deviceKey ESP32 기기의 고유 식별키
+ * @return 상태가 업데이트된 기기 엔티티
+ * @throws DeviceNotFoundException 해당 키를 가진 기기가 없을 경우 발생
+ */
+@Transactional
+fun updateDeviceStatusToOnline(deviceKey: String): Device { ... }
+
+```
 ### API 설계
 - 모든 엔드포인트: `/api/v1/` prefix
 - 공통 응답 래퍼:
@@ -348,9 +366,9 @@ docker compose logs -f
 ## 11. 현재 개발 Phase
 
 ```
-Phase 1 : 백엔드 초기 골격 (패키지 구조, docker-compose, Flyway DDL, ERD)  ← 현재
-Phase 2 : 인증 (JWT 로그인/회원가입 + device_key 기기 인증)
-Phase 3 : 기기 등록 + MQTT 연동 (ESP32 송수신)
+Phase 1 : 백엔드 초기 골격 (패키지 구조, docker-compose, Flyway DDL, ERD)  완료
+Phase 2 : 인증 (JWT 로그인/회원가입 + device_key 기기 인증) 완료
+Phase 3 : 기기 등록 + MQTT 연동 (ESP32 송수신) <- 현재
 Phase 4 : 센서 데이터 수집 + 동적 스케줄러 (자동급수 규칙)
 Phase 5 : 웹 대시보드 (nook-web, React PWA)
 Phase 6 : 베타 출시 (실사용자 테스트)
@@ -403,7 +421,79 @@ services:
 
 ---
 
-## 14. DB 스키마 설계 규칙
+## 14. DB 스키마 설계 규칙 및 데이터 사전
+
+### [절대 규칙] DB 주석 및 명명 강제
+1. **임의 명명 금지:** 모든 테이블명과 컬럼명은 아래 정의된 **데이터 사전(Data Dictionary)**의 '논리명 → 물리명' 매핑 규칙을 반드시 따라야 한다. 사전에 없는 단어를 사용할 때는 Jay에게 먼저 질문하여 합의 후 사용한다.
+2. **DB 코멘트(Comment) 필수:** Flyway DDL 작성 시, 모든 테이블과 컬럼에 대해 PostgreSQL의 `COMMENT ON TABLE` 및 `COMMENT ON COLUMN` 쿼리를 **반드시 포함**해야 한다. DDL 코드만 있고 주석 쿼리가 빠지면 실패로 간주한다.
+
+### 단어 사전 (Data Dictionary) - 표준 명명 규칙
+* **식별자/키:**
+  * 기본 식별자: `id` (BIGSERIAL, PK)
+  * 참조 식별자(FK): `[참조테이블단수형]_id` (예: `user_id`, `device_id`)
+  * 인증/보안 키: `_key` (예: `device_key`)
+* **상태 및 플래그 (Boolean/Enum):**
+  * 여부(Boolean): `is_` (예: `is_active`, `is_deleted`)
+  * 상태(Enum/String): `status` (예: ONLINE, OFFLINE, ACTIVE)
+* **날짜 및 시간 (TIMESTAMPTZ):**
+  * 일시: `_at` (예: `created_at` 생성일시, `updated_at` 수정일시, `deleted_at` 삭제일시, `recorded_at` 측정일시)
+* **센서 및 제어 (Numeric/Integer):**
+  * 온도: `temperature`, 습도: `humidity`, 조도: `light`
+  * 간격(분): `_interval_min`, 시간/지속(초): `_duration_sec`
+
+### DDL 작성 예시 (Flyway)
+Claude는 DDL 작성 시 반드시 아래 포맷(주석 포함)을 준수해야 한다.
+
+```sql
+-- V1__init_user.sql 예시
+  CREATE TABLE users (
+                       id BIGSERIAL PRIMARY KEY,
+                       email VARCHAR(255) NOT NULL UNIQUE,
+                       nickname VARCHAR(100) NOT NULL,
+                       role VARCHAR(20) NOT NULL,
+                       is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+                       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  
+  -- 테이블 및 컬럼 주석 (필수 작성)
+  COMMENT ON TABLE users IS '사용자 계정 정보 테이블';
+  COMMENT ON COLUMN users.id IS '사용자 고유 식별자 (PK)';
+  COMMENT ON COLUMN users.email IS '로그인 이메일 (Unique)';
+  COMMENT ON COLUMN users.nickname IS '서비스 내 표시 이름';
+  COMMENT ON COLUMN users.role IS '권한 (USER, ADMIN)';
+  COMMENT ON COLUMN users.is_deleted IS '소프트 삭제 여부';
+  COMMENT ON COLUMN users.created_at IS '생성 일시';
+  COMMENT ON COLUMN users.updated_at IS '수정 일시';
+
+```
+핵심 도메인 테이블 구조
+PK 원칙: 모든 테이블의 기본키는 id BIGSERIAL PRIMARY KEY를 사용한다.
+
+FK 원칙: 외래키 제약조건(FOREIGN KEY (..) REFERENCES ..)을 명시적으로 추가하되, 성능을 위해 인덱스를 함께 생성한다.
+
+1. users (사용자)
+
+id (PK), email (UK), password, nickname, role, is_deleted, created_at, updated_at
+
+2. devices (기기 - ESP32)
+
+id (PK), user_id (FK), device_key (UK, 기기인증용), name (기기명), zone (설치구역), status (연결상태), last_seen_at (마지막통신일시)
+
+3. sensor_data (센서 데이터 - TimescaleDB)
+
+id (PK), device_id (FK), temperature, humidity, soil_moisture, light, recorded_at (시간기준 컬럼)
+
+주의: TimescaleDB 하이퍼테이블 변환 쿼리(SELECT create_hypertable(...)) 필수 포함.
+
+4. settings (환경 설정 및 스케줄러)
+
+id (PK), user_id (FK), device_id (FK), crop_type (작물명), water_interval_min (급수간격), water_duration_sec (급수시간), is_active (스케줄러 활성여부)
+
+물리/논리 설계 산출물 보관 규칙
+논리명(한국어) → 물리명(영어 snake_case) 매핑과 상세 설명은 DDL 코멘트로 DB 내부에 저장한다.
+
+ERD는 docs/erd.md 에 mermaid 형식으로 동기화하여 최신 상태를 유지한다.
 
 ### Flyway 마이그레이션 순서
 V1__init_user.sql           # users 테이블
@@ -539,7 +629,7 @@ V5__init_subscription.sql   # subscriptions 테이블
 # build/reports/tests/test/index.html
 ```
 
-### Jay가 직접 확인하는 방법
+### tass가 직접 확인하는 방법
 ```bash
 # 터미널에서 실행
 ./gradlew test
@@ -569,9 +659,15 @@ start build/reports/tests/test/index.html # Windows
 **Phase 3 이후**
 - 각 Phase 시작 시 테스트 목록 추가
 - 
-### 개발 데이터 관리
+## 16. 개발 데이터 관리
 - 테이블 구조: Flyway가 자동 생성 (모든 환경 동일)
 - 샘플 데이터: `V99__sample_data.sql` 로 관리 (GitHub에 포함)
 - 실제 데이터: Docker 볼륨에만 존재 (GitHub 비포함, 환경마다 다름)
 - `docker compose down -v` 하면 데이터 전부 삭제되니 주의
 - `docker compose down` 만 하면 볼륨 유지 (데이터 보존)
+
+
+## 17. Git 브랜치 전략
+- main   : 배포용, 직접 푸시 절대 금지
+- dev    : 개발 통합, 여기서 작업
+- feature/기능명 : 기능별 브랜치 → dev로 PR

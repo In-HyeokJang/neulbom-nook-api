@@ -1,13 +1,11 @@
 package com.neulbom.nook.api
 
+import com.neulbom.nook.api.support.AbstractIntegrationTest
 import org.junit.jupiter.api.Test
-import org.springframework.boot.test.context.SpringBootTest
 
-@SpringBootTest
-class NookApiApplicationTests {
+class NookApiApplicationTests : AbstractIntegrationTest() {
 
     @Test
     fun contextLoads() {
     }
-
 }

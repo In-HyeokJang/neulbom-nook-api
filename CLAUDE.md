@@ -1,0 +1,577 @@
+# CLAUDE.md — 늘봄 (Neulbom) / Nook 스마트팜 플랫폼
+
+Karpathy 원본 기반 + 프로젝트 전체 특화 설정.
+이 파일은 Claude Code가 세션 시작 시 반드시 읽는다.
+
+---
+
+## 0. 세션 시작 루틴 (매 세션 필수)
+
+**Claude Code는 세션 시작 시 반드시 아래 순서를 따른다.**
+
+```
+1. docs/daily/ 에서 가장 최근 날짜 파일을 읽는다
+2. 아래 항목을 요약 출력한다:
+   - 어제까지 완료된 작업
+   - 현재 진행 중인 작업
+   - 오늘 이어서 할 작업 제안 (Phase 기준)
+3. "오늘 무엇부터 시작할까요?" 라고 묻는다
+```
+
+**작업 종료 시 (또는 매일 오후 6시), 일일 기록을 생성한다:**
+
+경로: `docs/daily/YYYY-MM-DD.md`
+
+```markdown
+# {날짜} 개발 일지
+
+## 오늘 완료한 작업
+-
+
+## 작업 중 발생한 이슈 & 해결
+-
+
+## 내일 이어서 할 작업
+-
+
+## 현재 브랜치 / 마지막 커밋
+- 브랜치:
+- 커밋:
+
+## 기타 메모
+-
+```
+
+---
+
+## 1. 서비스 개요
+
+| 항목 | 내용 |
+|------|------|
+| 회사명 | 늘봄 (Neulbom) |
+| 서비스명 | Nook |
+| 도메인 | 가정용 IoT 스마트팜 플랫폼 |
+| 목표 | 가정용 → 소규모 농가 → 대농장 단계적 확장 |
+| 수익 모델 | 하드웨어 판매 + SaaS 구독 |
+
+---
+
+## 2. 전체 프로젝트 구조
+
+Nook은 3개의 독립 프로젝트로 구성된다. 각각 별도 저장소.
+
+```
+nook-api/        ← Kotlin/Spring Boot — 모든 것의 중심 (지금 여기)
+nook-web/        ← React — 웹 대시보드 / PWA (Phase 5)
+nook-firmware/   ← C++/Arduino — ESP32 펌웨어 (Phase 3 병행)
+```
+
+### 통신 흐름
+
+```
+[ESP32 펌웨어]
+     ↕ MQTT (TLS, 1883/8883)
+[EMQX 브로커] ── Docker
+     ↕
+[nook-api] ── 모든 것의 중심
+     ├─ MQTT 구독 → 센서 데이터 수신 → PostgreSQL 저장
+     ├─ MQTT 발행 → ESP32 제어 명령 전송
+     └─ REST API → 웹/앱 제공
+     ↕ REST (HTTPS)
+[nook-web / React PWA]   [React Native 앱 - Phase 7]
+```
+
+### MQTT 토픽 구조
+
+```
+nook/{deviceId}/sensor     ← ESP32가 발행 (센서 데이터)
+nook/{deviceId}/command    ← nook-api가 발행 (제어 명령)
+nook/{deviceId}/status     ← ESP32가 발행 (온라인/오프라인)
+```
+
+---
+
+## 3. nook-api 기술 스택
+
+```
+언어/프레임워크  : Kotlin + Spring Boot 4.1.0 (Gradle Kotlin DSL)
+인증             : Spring Security + JWT (Access 30분 / Refresh 7일)
+기기 인증        : device_key (헤더: X-Device-Key)
+API              : REST, /api/v1/ prefix
+스케줄러         : 유저별 동적 스케줄러 (ThreadPoolTaskScheduler)
+DB               : PostgreSQL + TimescaleDB (센서 시계열 하이퍼테이블)
+마이그레이션     : Flyway
+MQTT             : Eclipse Paho (Spring Integration)
+인프라           : Docker Compose
+배포             : Docker 이미지 빌드 → 서버에서 docker compose up
+모니터링         : Spring Boot Actuator
+```
+
+---
+
+## 4. nook-api 패키지 구조
+
+```
+com.neulbom.nook.api
+├── domain/
+│   ├── user/           # User 엔티티, Repository
+│   ├── device/         # Device 엔티티, Repository
+│   ├── sensor/         # SensorData 엔티티, Repository
+│   ├── settings/       # Settings 엔티티, Repository
+│   └── subscription/   # Subscription 엔티티, Repository
+├── application/
+│   ├── user/           # UserService
+│   ├── device/         # DeviceService
+│   ├── sensor/         # SensorService
+│   ├── settings/       # SettingsService
+│   └── scheduler/      # DynamicSchedulerService
+├── infrastructure/
+│   ├── mqtt/           # MQTT 구독자/발행자
+│   ├── persistence/    # QueryDSL, 커스텀 Repository 구현체
+│   └── external/       # 외부 API (추후 알림 등)
+├── web/
+│   ├── user/           # UserController, 요청/응답 DTO
+│   ├── device/         # DeviceController
+│   ├── sensor/         # SensorController
+│   └── common/         # 공통 응답 래퍼, 예외 핸들러
+└── config/
+    ├── SecurityConfig.kt
+    ├── JwtConfig.kt
+    ├── MqttConfig.kt
+    ├── SchedulerConfig.kt
+    └── WebConfig.kt
+```
+
+**의존 방향 (반드시 지킨다):**
+```
+web → application → domain ← infrastructure
+```
+나중에 MSA로 전환할 때 domain 단위로 쪼갤 수 있도록 이 방향을 절대 역전시키지 않는다.
+
+---
+
+## 5. 핵심 도메인
+
+```
+User          - 회원 (이메일 로그인, 추후 소셜 로그인)
+Device        - ESP32 기기 (device_key 기반 인증, zone 개념 포함)
+SensorData    - 센서 로그 (TimescaleDB 하이퍼테이블, 시계열 압축)
+Settings      - 유저별 작물/환경 설정 (동적 스케줄러 트리거)
+Subscription  - 구독/요금제 (추후 결제 연동)
+```
+
+---
+
+## 6. 코딩 규칙
+
+### Service 패턴
+- **ServiceImpl 패턴 사용하지 않는다.**
+- 인터페이스 없이 `UserService`, `DeviceService` 클래스 직접 사용.
+- 단일 구현체만 있을 때 인터페이스 분리는 불필요한 복잡도.
+
+```kotlin
+// ✅ 이렇게
+@Service
+@Transactional
+class UserService(
+    private val userRepository: UserRepository
+) {
+    fun findById(id: Long): User { ... }
+}
+
+// ❌ 이렇게 하지 않는다
+interface UserService { ... }
+class UserServiceImpl : UserService { ... }
+```
+
+### @Transactional 위치
+- **Service 클래스 또는 메서드에 붙인다.**
+- Controller에 절대 붙이지 않는다.
+- 읽기 전용 메서드는 `@Transactional(readOnly = true)`.
+
+```kotlin
+// ✅
+@Service
+@Transactional(readOnly = true)
+class UserService {
+    fun findById(id: Long): User { ... }
+
+    @Transactional
+    fun save(request: UserCreateRequest): User { ... }
+}
+
+// ❌
+@RestController
+@Transactional   // Controller에 붙이지 않는다
+class UserController { ... }
+```
+
+### Kotlin 스타일
+- `val` 우선, `var` 최소화
+- `data class`로 DTO 정의
+- 확장함수로 유틸 분리
+- null 안전: `?.`, `?:`, `!!` 남발 금지
+- 주석은 한국어
+
+### API 설계
+- 모든 엔드포인트: `/api/v1/` prefix
+- 공통 응답 래퍼:
+```json
+{ "success": true, "data": {}, "message": "", "timestamp": "" }
+```
+- 에러 응답:
+```json
+{ "success": false, "code": "USER_NOT_FOUND", "message": "사용자를 찾을 수 없습니다." }
+```
+
+### DB / PostgreSQL
+- DDL은 반드시 Flyway 마이그레이션으로 (`V{n}__{설명}.sql`)
+- **PostgreSQL 문법만 사용** (Oracle 문법 절대 금지)
+- SensorData는 TimescaleDB 하이퍼테이블로 생성
+- COALESCE, NULLIF 등 명시적 NULL 처리
+
+### 보안
+- 사람 인증: JWT (Access 30분, Refresh 7일, HttpOnly 쿠키)
+- 기기 인증: `X-Device-Key` 헤더
+- 비밀번호: BCrypt
+- HTTPS: Caddy + Let's Encrypt (Docker)
+
+### 테스트
+- 비즈니스 로직: 단위 테스트 필수 (MockK 사용)
+- Controller: MockMvc 통합 테스트
+- `@SpringBootTest`는 느리니 꼭 필요한 경우만
+
+---
+
+## 7. 코딩 원칙 (Karpathy 기반)
+
+### Think Before Coding
+구현 전에:
+- 가정을 명시적으로 서술한다. 불확실하면 먼저 질문한다.
+- 해석이 여러 가지라면 선택지를 제시한다 — 조용히 하나를 고르지 않는다.
+- 더 단순한 접근이 있으면 말한다. 근거가 있으면 반론한다.
+- 뭔가 불명확하면 멈춘다. 무엇이 불명확한지 명시하고 질문한다.
+
+### Simplicity First
+- 요청 이상의 기능 추가 금지.
+- 단일 사용 코드에 추상화 금지.
+- 요청하지 않은 "유연성"이나 "설정 가능성" 금지.
+- "시니어 엔지니어가 과하다고 할까?" — Yes면 단순화.
+
+### Surgical Changes
+기존 코드 수정 시:
+- 인접 코드, 주석, 포맷 "개선" 금지.
+- 안 고장난 것 리팩터링 금지.
+- 기존 스타일을 맞춘다.
+- 관련 없는 데드코드 발견 시 → 언급만 하고 삭제 금지.
+
+### Goal-Driven Execution
+멀티스텝 작업은 계획 먼저:
+```
+1. [단계] → 검증: [확인 방법]
+2. [단계] → 검증: [확인 방법]
+```
+
+---
+
+## 8. Docker 배포 방식
+
+CI/CD 자동화는 나중에. 지금은 수동 배포.
+
+```bash
+# 로컬: JAR 빌드 후 이미지 생성
+./gradlew build
+docker build -t nook-api:latest .
+
+# 서버: 이미지 받아서 실행
+docker compose pull
+docker compose up -d
+
+# 로그 확인
+docker compose logs -f nook-api
+
+# 재시작
+docker compose restart nook-api
+```
+
+**docker-compose 구성 서비스:**
+```
+nook-api        ← Spring Boot 앱
+postgres        ← PostgreSQL + TimescaleDB
+emqx            ← MQTT 브로커
+caddy           ← 리버스 프록시 + HTTPS 자동 갱신
+```
+
+---
+
+## 9. 자주 쓰는 커맨드
+
+```bash
+# 개발 실행
+./gradlew bootRun
+
+# 테스트
+./gradlew test
+
+# Docker 전체 실행
+docker compose up -d
+
+# Docker 로그
+docker compose logs -f
+
+# Flyway 상태 확인
+./gradlew flywayInfo
+
+# 빌드
+./gradlew build
+```
+
+---
+
+## 10. 절대 하지 말 것 (Anti-patterns)
+
+```
+❌ ServiceImpl 패턴 — 단일 구현체에 인터페이스 분리 금지
+❌ @Transactional을 Controller에 붙이기
+❌ 비즈니스 로직을 Controller에 넣기
+❌ Oracle 문법 (SYSDATE, ROWNUM, NVL, DECODE)
+❌ N+1 쿼리 — fetch join 또는 별도 쿼리로 해결
+❌ var 남발 — val 우선
+❌ !! (non-null assertion) 남발
+❌ SNAPSHOT 버전 의존성 추가
+❌ 요청하지 않은 기능 추가
+❌ 기존 코드 스타일 무시하고 내 방식으로 바꾸기
+```
+
+---
+
+## 11. 현재 개발 Phase
+
+```
+Phase 1 : 백엔드 초기 골격 (패키지 구조, docker-compose, Flyway DDL, ERD)  ← 현재
+Phase 2 : 인증 (JWT 로그인/회원가입 + device_key 기기 인증)
+Phase 3 : 기기 등록 + MQTT 연동 (ESP32 송수신)
+Phase 4 : 센서 데이터 수집 + 동적 스케줄러 (자동급수 규칙)
+Phase 5 : 웹 대시보드 (nook-web, React PWA)
+Phase 6 : 베타 출시 (실사용자 테스트)
+Phase 7 : 스토어 앱 (React Native, iOS/Android)
+```
+
+## 12. 환경 설정 규칙
+
+### 환경변수 / .env
+- 민감한 값(DB 비밀번호, JWT 시크릿, MQTT 설정)은 반드시 환경변수로 분리
+- `.env` 파일은 `.gitignore`에 추가 (절대 커밋 금지)
+- `.env.example`만 커밋 (실제 값 없이 키 이름만)
+- `application.yml`에서 `${ENV_VAR_NAME}` 형태로 참조
+
+### 프로파일 분리
+- `application.yml` — 공통 설정
+- `application-local.yml` — 로컬 개발
+- `application-dev.yml` — 개발 서버
+- `application-prod.yml` — 운영 서버
+
+### Git
+- `.gitignore`에 반드시 포함: `.env`, `build/`, `.gradle/`
+- 커밋 컨벤션: `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`
+- main 직접 푸시 금지 — feature 브랜치 → PR → merge
+
+---
+
+## 13. Docker 설정 규칙
+
+### docker-compose.yml 구성
+```yaml
+services:
+  postgres:     # PostgreSQL 16 + TimescaleDB
+  emqx:         # MQTT 브로커
+  caddy:        # 리버스 프록시 + HTTPS 자동 갱신
+  nook-api:     # Spring Boot 앱 (prod만, 로컬은 직접 실행)
+```
+
+### 핵심 규칙
+- `docker compose up -d` 하면 DB 테이블이 자동 생성되어야 함
+- 테이블 생성은 Flyway가 담당 (DDL을 Docker가 직접 실행 금지)
+- nook-api가 뜰 때 postgres 헬스체크 통과 후 시작되도록 `depends_on` 설정
+- 모든 비밀값은 `.env`에서 주입
+- 볼륨 설정 필수 (postgres-data, emqx-data) — 컨테이너 재시작해도 데이터 유지
+
+### Dockerfile (nook-api)
+- 멀티스테이지 빌드 (builder → runtime)
+- JDK 21 베이스 이미지
+- JAR 파일만 복사해서 실행
+
+---
+
+## 14. DB 스키마 설계 규칙
+
+### Flyway 마이그레이션 순서
+V1__init_user.sql           # users 테이블
+
+V2__init_device.sql         # devices 테이블
+
+V3__init_sensor_data.sql    # sensor_data 테이블 + TimescaleDB 하이퍼테이블
+
+V4__init_settings.sql       # settings 테이블
+
+V5__init_subscription.sql   # subscriptions 테이블
+
+### 데이터 사전 (Data Dictionary)
+
+#### 공통 규칙
+- 테이블명: 복수형 snake_case (users, devices, sensor_data)
+- 컬럼명: snake_case (created_at, user_id, is_deleted)
+- Boolean: is_ 접두사 (is_active, is_deleted)
+- 날짜/시간: _at 접미사, TIMESTAMPTZ 타입 (created_at, updated_at)
+- 외래키: 참조테이블_id (user_id, device_id)
+- 상태값: status 컬럼, VARCHAR → ENUM 또는 CHECK 제약
+
+#### 논리명 → 물리명 매핑
+
+**users (회원)**
+| 논리명 | 물리명 | 타입 | 제약 | 설명 |
+|--------|--------|------|------|------|
+| 회원ID | id | BIGSERIAL | PK | 자동증가 |
+| 이메일 | email | VARCHAR(255) | UNIQUE, NOT NULL | 로그인 ID |
+| 비밀번호 | password | VARCHAR(255) | NOT NULL | BCrypt 해시 |
+| 닉네임 | nickname | VARCHAR(100) | NOT NULL | 표시 이름 |
+| 권한 | role | VARCHAR(20) | NOT NULL | USER/ADMIN |
+| 생성일시 | created_at | TIMESTAMPTZ | NOT NULL DEFAULT NOW() | |
+| 수정일시 | updated_at | TIMESTAMPTZ | NOT NULL DEFAULT NOW() | |
+| 삭제여부 | is_deleted | BOOLEAN | NOT NULL DEFAULT FALSE | 소프트 삭제 |
+
+**devices (기기)**
+| 논리명 | 물리명 | 타입 | 제약 | 설명 |
+|--------|--------|------|------|------|
+| 기기ID | id | BIGSERIAL | PK | |
+| 회원ID | user_id | BIGINT | FK → users.id | 소유자 |
+| 기기키 | device_key | VARCHAR(64) | UNIQUE, NOT NULL | ESP32 인증키 |
+| 기기명 | name | VARCHAR(100) | NOT NULL | 사용자 지정 이름 |
+| 구역 | zone | VARCHAR(50) | | 베란다1, 거실 등 |
+| 상태 | status | VARCHAR(20) | NOT NULL | ONLINE/OFFLINE |
+| 마지막접속 | last_seen_at | TIMESTAMPTZ | | MQTT 마지막 수신 |
+| 생성일시 | created_at | TIMESTAMPTZ | NOT NULL DEFAULT NOW() | |
+| 수정일시 | updated_at | TIMESTAMPTZ | NOT NULL DEFAULT NOW() | |
+| 삭제여부 | is_deleted | BOOLEAN | NOT NULL DEFAULT FALSE | |
+
+**sensor_data (센서 데이터)**
+| 논리명 | 물리명 | 타입 | 제약 | 설명 |
+|--------|--------|------|------|------|
+| 센서ID | id | BIGSERIAL | PK | |
+| 기기ID | device_id | BIGINT | FK → devices.id | |
+| 온도 | temperature | NUMERIC(5,2) | | 섭씨 |
+| 습도 | humidity | NUMERIC(5,2) | | % |
+| 토양수분 | soil_moisture | NUMERIC(5,2) | | % |
+| 조도 | light | INTEGER | | lux |
+| 측정일시 | recorded_at | TIMESTAMPTZ | NOT NULL | 하이퍼테이블 기준 |
+
+**settings (작물/환경 설정)**
+| 논리명 | 물리명 | 타입 | 제약 | 설명 |
+|--------|--------|------|------|------|
+| 설정ID | id | BIGSERIAL | PK | |
+| 회원ID | user_id | BIGINT | FK → users.id | |
+| 기기ID | device_id | BIGINT | FK → devices.id | |
+| 작물종류 | crop_type | VARCHAR(50) | NOT NULL | 상추/바질 등 |
+| 급수간격 | water_interval_min | INTEGER | NOT NULL | 분 단위 |
+| 급수시간 | water_duration_sec | INTEGER | NOT NULL | 초 단위 |
+| 활성여부 | is_active | BOOLEAN | NOT NULL DEFAULT TRUE | 스케줄러 ON/OFF |
+| 생성일시 | created_at | TIMESTAMPTZ | NOT NULL DEFAULT NOW() | |
+| 수정일시 | updated_at | TIMESTAMPTZ | NOT NULL DEFAULT NOW() | |
+
+**subscriptions (구독)**
+| 논리명 | 물리명 | 타입 | 제약 | 설명 |
+|--------|--------|------|------|------|
+| 구독ID | id | BIGSERIAL | PK | |
+| 회원ID | user_id | BIGINT | FK → users.id | |
+| 요금제 | plan_type | VARCHAR(20) | NOT NULL | FREE/BASIC/PRO |
+| 시작일시 | started_at | TIMESTAMPTZ | NOT NULL | |
+| 만료일시 | expired_at | TIMESTAMPTZ | | NULL이면 무제한 |
+| 상태 | status | VARCHAR(20) | NOT NULL | ACTIVE/EXPIRED/CANCELLED |
+| 생성일시 | created_at | TIMESTAMPTZ | NOT NULL DEFAULT NOW() | |
+
+### 물리/논리 설계 원칙
+- 논리명(한국어) → 물리명(영어 snake_case) 매핑 문서를 docs/schema.md에 작성
+- 모든 테이블 공통 컬럼: `id`, `created_at`, `updated_at`, `is_deleted`
+- PK: BIGSERIAL (자동증가)
+- 외래키 인덱스 필수
+- 소프트 삭제 기본 (`is_deleted = false`)
+
+### ERD
+- docs/erd.md 에 mermaid 형식으로 작성
+- 논리 ERD (한국어 엔티티명) + 물리 ERD (영어 테이블명) 둘 다 작성
+
+## 15. 테스트 규칙
+
+### 테스트 작성 원칙
+- 각 Phase 완료 전 반드시 테스트 작성 후 실행까지 완료할 것
+- 테스트 실패 시 다음 단계 진행 금지
+- 테스트 코드도 실제 코드와 동일한 품질로 작성
+
+### 테스트 종류별 규칙
+
+**단위 테스트 (Service)**
+- MockK 사용 (Mockito 사용 금지)
+- given / when / then 구조로 작성
+- 모든 Service 메서드에 최소 1개 이상
+
+**통합 테스트 (Controller)**
+- MockMvc 사용
+- 인증이 필요한 API는 JWT 토큰 포함해서 테스트
+- 요청/응답 JSON 구조 검증 필수
+
+**DB 테스트**
+- @DataJpaTest 사용
+- 테스트용 H2 대신 TestContainers (PostgreSQL) 사용
+- 실제 DB와 동일한 환경에서 테스트
+
+### Claude Code 실행 규칙
+- 코드 작성 후 반드시 아래 순서로 실행하고 결과 출력할 것
+
+```bash
+# 1. 테스트 실행
+./gradlew test
+
+# 2. 결과 확인
+# ✅ BUILD SUCCESSFUL 확인
+# ❌ 실패 시 원인 분석 후 수정, 다시 실행
+
+# 3. 테스트 리포트 경로 안내
+# build/reports/tests/test/index.html
+```
+
+### Jay가 직접 확인하는 방법
+```bash
+# 터미널에서 실행
+./gradlew test
+
+# IntelliJ에서 확인
+# 좌측 Project 탭 → src/test 폴더 → 우클릭 → Run Tests
+
+# 테스트 리포트 브라우저로 열기
+open build/reports/tests/test/index.html  # Mac
+start build/reports/tests/test/index.html # Windows
+```
+
+### Phase별 필수 테스트 목록
+
+**Phase 1**
+- [ ] UserRepository 저장/조회 테스트
+- [ ] DeviceRepository 저장/조회 테스트
+- [ ] 공통 응답 래퍼 직렬화 테스트
+- [ ] Health Check API 테스트 (`GET /actuator/health`)
+
+**Phase 2**
+- [ ] 회원가입 API 테스트
+- [ ] 로그인 → JWT 발급 테스트
+- [ ] JWT 검증 테스트 (유효/만료/변조)
+- [ ] device_key 인증 테스트
+
+**Phase 3 이후**
+- 각 Phase 시작 시 테스트 목록 추가
+- 
+### 개발 데이터 관리
+- 테이블 구조: Flyway가 자동 생성 (모든 환경 동일)
+- 샘플 데이터: `V99__sample_data.sql` 로 관리 (GitHub에 포함)
+- 실제 데이터: Docker 볼륨에만 존재 (GitHub 비포함, 환경마다 다름)
+- `docker compose down -v` 하면 데이터 전부 삭제되니 주의
+- `docker compose down` 만 하면 볼륨 유지 (데이터 보존)

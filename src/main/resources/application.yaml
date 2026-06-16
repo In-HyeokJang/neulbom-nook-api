@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: nook-api
+  profiles:
+    active: dev
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info

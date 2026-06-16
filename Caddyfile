@@ -1,0 +1,7 @@
+{
+	email admin@neulbom.com
+}
+
+:80 {
+	reverse_proxy nook-api:8080
+}

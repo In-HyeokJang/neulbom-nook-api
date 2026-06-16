@@ -21,6 +21,15 @@ jwt:
   access-token-expiry: 3600000
   refresh-token-expiry: 604800000
 
+mqtt:
+  enabled: true
+  broker-url: tcp://localhost:1883
+  client-id: nook-api-dev
+  username: ""
+  password: ""
+  topic-prefix: nook
+  qos: 1
+
 server:
   port: 8080
 

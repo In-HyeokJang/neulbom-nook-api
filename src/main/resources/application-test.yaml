@@ -12,3 +12,7 @@ jwt:
   secret: test-secret-key-must-be-at-least-256-bits-long-for-hmac-sha256-algorithm
   access-token-expiry: 3600000
   refresh-token-expiry: 604800000
+
+# 테스트 환경에서는 MQTT 브로커 없이 실행
+mqtt:
+  enabled: false

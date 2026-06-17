@@ -37,6 +37,9 @@ class Device(
 
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
+
+    @Column
+    var zone: String? = null,
 ) : BaseEntity() {
 
     @Id

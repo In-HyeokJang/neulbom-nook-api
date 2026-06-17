@@ -12,7 +12,9 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirements
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.web.bind.annotation.*
+import java.util.UUID
 
 /**
  * 인증 관련 API 컨트롤러.
@@ -71,4 +73,20 @@ class AuthController(private val authService: AuthService) {
     @PostMapping("/refresh")
     fun refresh(@Valid @RequestBody request: RefreshRequest): ApiResponse<TokenResponse> =
         ApiResponse.ok(authService.refresh(request.refreshToken))
+
+    /**
+     * 로그아웃. 현재 사용자의 모든 Refresh 토큰을 폐기합니다.
+     * Access Token은 만료될 때까지 유효하므로 클라이언트에서 즉시 파기해야 합니다.
+     */
+    @Operation(summary = "로그아웃", description = "서버에 저장된 Refresh 토큰을 모두 폐기합니다.")
+    @ApiResponses(
+        SwaggerApiResponse(responseCode = "204", description = "로그아웃 성공"),
+        SwaggerApiResponse(responseCode = "401", description = "인증 필요"),
+    )
+    @DeleteMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun logout() {
+        val userId = UUID.fromString(SecurityContextHolder.getContext().authentication!!.name)
+        authService.logout(userId)
+    }
 }

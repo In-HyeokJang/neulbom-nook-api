@@ -37,6 +37,8 @@ class SensorService(
                 device = device,
                 temperature = payload.temperature,
                 humidity = payload.humidity,
+                soilMoisture = payload.soilMoisture,
+                light = payload.light,
                 co2 = payload.co2,
             ),
         )

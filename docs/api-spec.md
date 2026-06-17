@@ -55,11 +55,14 @@ X-Device-Key: {deviceKey}
 |------|------|------|
 | `EMAIL_DUPLICATE` | 400 | 이미 사용 중인 이메일 |
 | `VALIDATION_ERROR` | 400 | 요청 유효성 검증 실패 |
+| `DATA_CONFLICT` | 400 | 데이터 충돌 (DB 무결성 위반) |
 | `INVALID_CREDENTIALS` | 401 | 이메일 또는 비밀번호 불일치 |
 | `INVALID_TOKEN` | 401 | 유효하지 않은 Refresh 토큰 |
 | `TOKEN_EXPIRED` | 401 | 만료된 Refresh 토큰 |
 | `DEVICE_NOT_FOUND` | 404 | 기기를 찾을 수 없거나 권한 없음 |
+| `SETTING_NOT_FOUND` | 404 | 기기 설정을 찾을 수 없음 |
 | `USER_NOT_FOUND` | 404 | 사용자를 찾을 수 없음 |
+| `MQTT_DISABLED` | 503 | MQTT 서비스 비활성화 상태 |
 | `INTERNAL_ERROR` | 500 | 서버 내부 오류 |
 
 ---
@@ -125,7 +128,7 @@ X-Device-Key: {deviceKey}
 
 ---
 
-### Device (기기) — Phase 3 구현 완료
+### Device (기기) — Phase 3~4 구현 완료
 
 ---
 
@@ -134,6 +137,7 @@ X-Device-Key: {deviceKey}
 **인증**: `Authorization: Bearer {accessToken}`
 
 `device_key`는 서버에서 UUID 기반 32자리 16진수로 자동 생성됩니다.
+**⚠️ device_key는 이 응답에서만 전체 값이 노출됩니다. 이후 조회 시 마스킹 처리됩니다.**
 
 **요청**
 ```json
@@ -167,6 +171,8 @@ X-Device-Key: {deviceKey}
 
 **인증**: `Authorization: Bearer {accessToken}`
 
+소프트 삭제된 기기(`isActive=false`)는 목록에서 제외됩니다. `deviceKey`는 마스킹 처리됩니다.
+
 **응답 200 OK**
 ```json
 {
@@ -175,7 +181,7 @@ X-Device-Key: {deviceKey}
     {
       "id": "550e8400-e29b-41d4-a716-446655440000",
       "name": "베란다 기기",
-      "deviceKey": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+      "deviceKey": "a1b2c3...c3d4",
       "status": "ONLINE",
       "lastSeenAt": "2026-06-16T12:30:00+09:00",
       "createdAt": "2026-06-16T12:00:00+09:00"
@@ -192,9 +198,48 @@ X-Device-Key: {deviceKey}
 
 **경로 파라미터**: `id` — 기기 UUID
 
-**응답 200 OK** — 기기 등록 응답 `data`와 동일한 형식
+**응답 200 OK** — `deviceKey`는 마스킹 처리 (`a1b2c3d4...c3d4`)
 
 **오류 응답 404** — `DEVICE_NOT_FOUND`
+
+---
+
+#### `DELETE /api/v1/devices/{id}` — 기기 삭제 (소프트 삭제)
+
+**인증**: `Authorization: Bearer {accessToken}`
+
+기기를 비활성화(`isActive=false`)합니다. 연결된 급수 스케줄도 자동 취소됩니다.
+
+**응답 204 No Content**
+
+**오류 응답 404** — `DEVICE_NOT_FOUND`
+
+---
+
+#### `POST /api/v1/devices/{id}/command` — 기기 제어 명령
+
+**인증**: `Authorization: Bearer {accessToken}`
+
+MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 제어 명령을 발행합니다.
+
+**요청**
+```json
+{
+  "action": "water",
+  "duration": 5
+}
+```
+
+| 필드 | 타입 | 제약 | 설명 |
+|------|------|------|------|
+| `action` | string | NotBlank, 최대 50자 | 명령 종류 (`water`, `light_on`, `light_off` 등) |
+| `duration` | integer | nullable | 명령 지속 시간 (초) |
+
+**응답 200 OK**
+
+**오류 응답**
+- `404 DEVICE_NOT_FOUND` — 기기 없음
+- `503 MQTT_DISABLED` — MQTT 서비스 비활성화 상태
 
 ---
 
@@ -232,6 +277,68 @@ X-Device-Key: {deviceKey}
 
 ---
 
+### DeviceSetting (기기 설정) — Phase 4 구현 완료
+
+---
+
+#### `GET /api/v1/devices/{deviceId}/settings` — 기기 설정 조회
+
+**인증**: `Authorization: Bearer {accessToken}`
+
+**응답 200 OK**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "550e8400-0000-0000-0000-000000000001",
+    "deviceId": "550e8400-e29b-41d4-a716-446655440000",
+    "cropType": "상추",
+    "waterIntervalMin": 60,
+    "waterDurationSec": 5,
+    "isActive": true,
+    "updatedAt": "2026-06-17T09:00:00+09:00"
+  }
+}
+```
+
+**오류 응답**
+- `404 DEVICE_NOT_FOUND` — 기기 없음
+- `404 SETTING_NOT_FOUND` — 설정 미존재
+
+---
+
+#### `PUT /api/v1/devices/{deviceId}/settings` — 기기 설정 저장/수정
+
+**인증**: `Authorization: Bearer {accessToken}`
+
+기기 설정을 저장하거나 수정합니다 (Upsert). 설정 저장과 동시에 급수 스케줄러가 자동으로 등록/변경됩니다.
+`isActive=false`로 설정하면 급수 스케줄러가 취소됩니다.
+
+**요청**
+```json
+{
+  "cropType": "상추",
+  "waterIntervalMin": 60,
+  "waterDurationSec": 5,
+  "isActive": true
+}
+```
+
+| 필드 | 타입 | 제약 | 설명 |
+|------|------|------|------|
+| `cropType` | string | NotBlank, 최대 50자 | 작물 종류 |
+| `waterIntervalMin` | integer | Min(1) | 급수 간격 (분) |
+| `waterDurationSec` | integer | Min(1) | 급수 지속 시간 (초) |
+| `isActive` | boolean | — | 스케줄러 활성화 여부 (기본값: true) |
+
+**응답 200 OK** — 저장된 설정 정보 반환
+
+**오류 응답**
+- `400 VALIDATION_ERROR` — 유효성 오류
+- `404 DEVICE_NOT_FOUND` — 기기 없음
+
+---
+
 ### MQTT 토픽 (내부 통신)
 
 | 토픽 | 방향 | 발행자 | 설명 |
@@ -245,7 +352,12 @@ X-Device-Key: {deviceKey}
 {"temperature": 25.5, "humidity": 60.0, "co2": 400.0}
 ```
 
-**command 페이로드 예시:**
+**command 페이로드 예시 (수동 명령):**
+```json
+{"action": "water", "duration": 5}
+```
+
+**command 페이로드 예시 (자동 급수 스케줄):**
 ```json
 {"action": "water", "duration": 5}
 ```
@@ -268,11 +380,11 @@ Payload: {
 
 ---
 
-## Phase 4 예정 API (미구현)
+## Phase 5 예정 API (미구현)
 
 | 메서드 | 경로 | 설명 | 인증 |
 |--------|------|------|------|
-| `DELETE` | `/api/v1/devices/{id}` | 기기 삭제 (소프트 삭제) | Bearer |
-| `POST` | `/api/v1/devices/{id}/command` | 기기 제어 명령 발행 | Bearer |
-| `GET` | `/api/v1/devices/{id}/settings` | 환경 설정 조회 | Bearer |
-| `PUT` | `/api/v1/devices/{id}/settings` | 환경 설정 수정 (급수 스케줄러 연동) | Bearer |
+| `GET` | `/api/v1/users/me` | 내 프로필 조회 | Bearer |
+| `PUT` | `/api/v1/users/me` | 프로필 수정 | Bearer |
+| `DELETE` | `/api/v1/auth/logout` | 로그아웃 (Refresh 토큰 폐기) | Bearer |
+| `GET` | `/api/v1/subscriptions` | 구독 정보 조회 | Bearer |

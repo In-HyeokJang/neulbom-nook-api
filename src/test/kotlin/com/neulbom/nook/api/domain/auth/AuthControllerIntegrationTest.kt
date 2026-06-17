@@ -9,9 +9,12 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.TestMethodOrder
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
+import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
 
@@ -23,10 +26,13 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
     private lateinit var mockMvc: MockMvc
 
     private var savedRefreshToken: String = ""
+    private var savedAccessToken: String = ""
 
     @BeforeEach
     fun setUpMockMvc() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build()
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+            .apply<DefaultMockMvcBuilder>(springSecurity())
+            .build()
     }
 
     @Test
@@ -35,7 +41,7 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
         val result = mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"test@nook.com","password":"password1"}""")
+                .content("""{"email":"test@nook.com","password":"password1"}"""),
         )
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.success").value(true))
@@ -44,6 +50,7 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
             .andReturn()
 
         savedRefreshToken = extractField(result.response.contentAsString, "refreshToken")
+        savedAccessToken = extractField(result.response.contentAsString, "accessToken")
     }
 
     @Test
@@ -52,7 +59,7 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
         mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"test@nook.com","password":"password1"}""")
+                .content("""{"email":"test@nook.com","password":"password1"}"""),
         )
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.success").value(false))
@@ -65,7 +72,7 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
         mockMvc.perform(
             post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"test@nook.com","password":"password1"}""")
+                .content("""{"email":"test@nook.com","password":"password1"}"""),
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.success").value(true))
@@ -78,7 +85,7 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
         mockMvc.perform(
             post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"test@nook.com","password":"wrongpassword"}""")
+                .content("""{"email":"test@nook.com","password":"wrongpassword"}"""),
         )
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.error.code").value("INVALID_CREDENTIALS"))
@@ -90,7 +97,7 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
         mockMvc.perform(
             post("/api/v1/auth/refresh")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"refreshToken":"$savedRefreshToken"}""")
+                .content("""{"refreshToken":"$savedRefreshToken"}"""),
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.accessToken").isNotEmpty)
@@ -102,9 +109,26 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
         mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"short@nook.com","password":"123"}""")
+                .content("""{"email":"short@nook.com","password":"123"}"""),
         )
             .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    @Order(7)
+    fun `logout with valid token returns 204`() {
+        mockMvc.perform(
+            delete("/api/v1/auth/logout")
+                .header("Authorization", "Bearer $savedAccessToken"),
+        )
+            .andExpect(status().isNoContent)
+    }
+
+    @Test
+    @Order(8)
+    fun `logout without token returns 401`() {
+        mockMvc.perform(delete("/api/v1/auth/logout"))
+            .andExpect(status().isUnauthorized)
     }
 
     private fun extractField(json: String, field: String): String {

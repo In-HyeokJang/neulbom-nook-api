@@ -4,6 +4,7 @@ import com.neulbom.nook.api.domain.device.dto.DeviceRegisterRequest
 import com.neulbom.nook.api.domain.user.User
 import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
+import com.neulbom.nook.api.global.scheduler.DynamicSchedulerService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -25,6 +26,7 @@ class DeviceServiceTest {
 
     @Mock private lateinit var deviceRepository: DeviceRepository
     @Mock private lateinit var userRepository: UserRepository
+    @Mock private lateinit var dynamicSchedulerService: DynamicSchedulerService
 
     private lateinit var deviceService: DeviceService
 
@@ -33,7 +35,7 @@ class DeviceServiceTest {
 
     @BeforeEach
     fun setUp() {
-        deviceService = DeviceService(deviceRepository, userRepository)
+        deviceService = DeviceService(deviceRepository, userRepository, dynamicSchedulerService)
     }
 
     // ── 기기 등록 ──────────────────────────────────────────────────────────
@@ -53,7 +55,7 @@ class DeviceServiceTest {
     @Test
     fun `register creates device with auto-generated device_key`() {
         // given
-        val user = User(email = "user@test.com", passwordHash = "hash")
+        val user = User(email = "user@test.com", passwordHash = "hash", nickname = "tester")
         `when`(userRepository.findById(userId)).thenReturn(Optional.of(user))
         `when`(deviceRepository.existsByDeviceKey(org.mockito.ArgumentMatchers.anyString())).thenReturn(false)
         `when`(deviceRepository.save(org.mockito.ArgumentMatchers.any(Device::class.java))).thenAnswer { invocation ->
@@ -92,7 +94,7 @@ class DeviceServiceTest {
     @Test
     fun `findAllByUserId returns empty list when no devices`() {
         // given
-        `when`(deviceRepository.findAllByUserId(userId)).thenReturn(emptyList())
+        `when`(deviceRepository.findAllByUserIdAndIsActiveTrue(userId)).thenReturn(emptyList())
 
         // when
         val result = deviceService.findAllByUserId(userId)
@@ -115,7 +117,7 @@ class DeviceServiceTest {
     @Test
     fun `updateLastSeen sets device to ONLINE when previously OFFLINE`() {
         // given
-        val user = User(email = "user@test.com", passwordHash = "hash")
+        val user = User(email = "user@test.com", passwordHash = "hash", nickname = "tester")
         val device = Device(user = user, name = "기기1", deviceKey = "testkey12345678901234567890abcd")
         // 초기 상태는 OFFLINE
         assertEquals(DeviceStatus.OFFLINE.name, device.status)

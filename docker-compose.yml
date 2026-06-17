@@ -49,6 +49,16 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/nook
       DB_USERNAME: nook
       DB_PASSWORD: nook
+      # [FIX] JWT_SECRET 필수 — .env 파일에서 주입 (절대 직접 입력 금지)
+      JWT_SECRET: ${JWT_SECRET}
+      # [FIX] MQTT 환경변수 추가 — emqx 서비스 이름으로 내부 통신
+      MQTT_ENABLED: "true"
+      MQTT_BROKER_URL: tcp://emqx:1883
+      MQTT_CLIENT_ID: nook-api-prod
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      # CORS — 실제 프론트엔드 도메인으로 변경 필요
+      CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-https://nook.neulbom.com}
     depends_on:
       postgres:
         condition: service_healthy

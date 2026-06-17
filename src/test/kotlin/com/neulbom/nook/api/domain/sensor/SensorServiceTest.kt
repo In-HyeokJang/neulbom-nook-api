@@ -57,7 +57,7 @@ class SensorServiceTest {
     @Test
     fun `saveSensorData saves and returns SensorData when device exists`() {
         // given
-        val user = User(email = "user@test.com", passwordHash = "hash")
+        val user = User(email = "user@test.com", passwordHash = "hash", nickname = "tester")
         val device = Device(user = user, name = "기기1", deviceKey = "testkey12345678901234567890abcd")
         val payload = SensorPayload(temperature = BigDecimal("25.5"), humidity = BigDecimal("60.0"), co2 = BigDecimal("400"))
         val sensorData = SensorData(
@@ -83,8 +83,8 @@ class SensorServiceTest {
 
     @Test
     fun `findByDeviceAndTimeRange throws BusinessException when device not found`() {
-        // given
-        `when`(deviceRepository.findById(deviceId)).thenReturn(Optional.empty())
+        // given — findByIdAndUserId returns null (기기 없음)
+        `when`(deviceRepository.findByIdAndUserId(deviceId, userId)).thenReturn(null)
         val now = OffsetDateTime.now()
 
         // when & then
@@ -96,11 +96,9 @@ class SensorServiceTest {
 
     @Test
     fun `findByDeviceAndTimeRange throws BusinessException when device belongs to different user`() {
-        // given
+        // given — findByIdAndUserId(deviceId, anotherUserId) returns null (다른 사용자 소유 또는 없음)
         val anotherUserId = UUID.randomUUID()
-        val user = User(email = "other@test.com", passwordHash = "hash")
-        val device = Device(user = user, name = "기기1", deviceKey = "testkey12345678901234567890abcd")
-        `when`(deviceRepository.findById(deviceId)).thenReturn(Optional.of(device))
+        `when`(deviceRepository.findByIdAndUserId(deviceId, anotherUserId)).thenReturn(null)
         val now = OffsetDateTime.now()
 
         // when & then

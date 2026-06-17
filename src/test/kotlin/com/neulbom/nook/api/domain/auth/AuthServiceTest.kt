@@ -26,7 +26,7 @@ class AuthServiceTest {
     private val passwordEncoder = BCryptPasswordEncoder()
     private val jwtProps = JwtProperties(
         secret = "test-secret-key-must-be-at-least-256-bits-long-for-hmac-sha256-algorithm",
-        accessTokenExpiry = 3_600_000L,
+        accessTokenExpiry = 1_800_000L,
         refreshTokenExpiry = 604_800_000L,
     )
     private val jwtTokenProvider = JwtTokenProvider(jwtProps)
@@ -48,7 +48,7 @@ class AuthServiceTest {
 
     @Test
     fun `login throws BusinessException when user not found`() {
-        `when`(userRepository.findByEmail("none@test.com")).thenReturn(null)
+        `when`(userRepository.findByEmailAndIsDeletedFalse("none@test.com")).thenReturn(null)
         val ex = assertThrows(BusinessException::class.java) {
             authService.login(LoginRequest("none@test.com", "password1"))
         }
@@ -57,9 +57,8 @@ class AuthServiceTest {
 
     @Test
     fun `login throws BusinessException when password is wrong`() {
-        // id는 null이어도 됨 — 비밀번호 불일치로 issueTokens 도달 전에 throw
-        val user = User(email = "user@test.com", passwordHash = passwordEncoder.encode("correct")!!)
-        `when`(userRepository.findByEmail("user@test.com")).thenReturn(user)
+        val user = User(email = "user@test.com", passwordHash = passwordEncoder.encode("correct")!!, nickname = "tester")
+        `when`(userRepository.findByEmailAndIsDeletedFalse("user@test.com")).thenReturn(user)
         val ex = assertThrows(BusinessException::class.java) {
             authService.login(LoginRequest("user@test.com", "wrong"))
         }

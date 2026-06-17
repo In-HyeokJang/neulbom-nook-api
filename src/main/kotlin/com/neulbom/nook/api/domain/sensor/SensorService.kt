@@ -59,12 +59,10 @@ class SensorService(
         from: OffsetDateTime,
         to: OffsetDateTime,
     ): List<SensorDataResponse> {
-        val device = deviceRepository.findById(deviceId).orElseThrow {
-            BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
-        }
-        if (device.user.id != userId) {
-            throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
-        }
+        // [FIX] findById + device.user.id(Lazy Load) 패턴 제거
+        // → findByIdAndUserId 단일 JPQL 쿼리로 소유권 검증 (N+1 방지)
+        deviceRepository.findByIdAndUserId(deviceId, userId)
+            ?: throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
         return sensorDataRepository
             .findAllByDeviceIdAndTimeBetweenOrderByTimeDesc(deviceId, from, to)
             .map { SensorDataResponse.from(it) }

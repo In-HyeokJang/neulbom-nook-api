@@ -11,12 +11,14 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
+
 
 /**
  * Device API 통합 테스트.
@@ -106,12 +108,13 @@ class DeviceControllerIntegrationTest : AbstractIntegrationTest() {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data.id").value(registeredDeviceId))
+            // 단건 조회 시 device_key 마스킹 확인
+            .andExpect(jsonPath("$.data.deviceKey").value(org.hamcrest.Matchers.containsString("...")))
     }
 
     @Test
     @Order(5)
     fun `register device without auth returns 401`() {
-        // 미인증 요청 → Spring Security 기본 동작 = 401 Unauthorized
         mockMvc.perform(
             post("/api/v1/devices")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -141,6 +144,60 @@ class DeviceControllerIntegrationTest : AbstractIntegrationTest() {
                 .header("Authorization", "Bearer $accessToken"),
         )
             .andExpect(status().isNotFound)
+    }
+
+    @Test
+    @Order(8)
+    fun `delete device returns 204 and removes from list`() {
+        mockMvc.perform(
+            delete("/api/v1/devices/$registeredDeviceId")
+                .header("Authorization", "Bearer $accessToken"),
+        )
+            .andExpect(status().isNoContent)
+
+        // 삭제 후 목록에서 사라짐
+        mockMvc.perform(
+            get("/api/v1/devices")
+                .header("Authorization", "Bearer $accessToken"),
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.length()").value(0))
+    }
+
+    @Test
+    @Order(9)
+    fun `delete already deleted device returns 404`() {
+        // Order(8)에서 이미 삭제됨 → 재삭제 시 404
+        mockMvc.perform(
+            delete("/api/v1/devices/$registeredDeviceId")
+                .header("Authorization", "Bearer $accessToken"),
+        )
+            .andExpect(status().isNotFound)
+    }
+
+    @Test
+    @Order(10)
+    fun `send command without mqtt returns 503`() {
+        // 테스트 환경은 mqtt.enabled=false → 503 Service Unavailable
+        // 먼저 새 기기 등록
+        val newDevice = mockMvc.perform(
+            post("/api/v1/devices")
+                .header("Authorization", "Bearer $accessToken")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"name":"명령 테스트 기기"}"""),
+        )
+            .andExpect(status().isCreated)
+            .andReturn()
+        val newDeviceId = extractField(newDevice.response.contentAsString, "id")
+
+        mockMvc.perform(
+            post("/api/v1/devices/$newDeviceId/command")
+                .header("Authorization", "Bearer $accessToken")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"action":"water","duration":5}"""),
+        )
+            .andExpect(status().isServiceUnavailable)
+            .andExpect(jsonPath("$.error.code").value("MQTT_DISABLED"))
     }
 
     private fun extractField(json: String, field: String): String {

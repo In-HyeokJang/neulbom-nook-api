@@ -7,6 +7,7 @@ import io.swagger.v3.oas.models.security.SecurityRequirement
 import io.swagger.v3.oas.models.security.SecurityScheme
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Profile
 
 /**
  * OpenAPI(Swagger UI) 전역 설정.
@@ -15,7 +16,11 @@ import org.springframework.context.annotation.Configuration
  * JSON 스펙: GET /v3/api-docs
  *
  * 보안 스킴: BearerAuth (Authorization: Bearer {accessToken})
+ *
+ * [FIX] @Profile("!prod") — 프로덕션 환경에서 Swagger UI/API Docs 비활성화
+ * API 명세 노출로 인한 정보 유출 및 공격 표면 방지
  */
+@Profile("!prod")
 @Configuration
 class SwaggerConfig {
 

@@ -9,3 +9,11 @@ management:
     web:
       exposure:
         include: health, info
+
+# Rate Limiting 기본값 — 로그인 브루트포스 방지
+# 테스트 프로파일: application-test.yaml 에서 enabled: false 로 비활성화
+rate-limit:
+  login:
+    enabled: true
+    capacity: 5          # 허용 횟수
+    refill-minutes: 15   # 리필 주기 (분)

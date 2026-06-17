@@ -28,6 +28,9 @@ services:
     environment:
       EMQX_NAME: nook-emqx
       EMQX_HOST: 127.0.0.1
+      # 대시보드 기본 비밀번호 변경 (최초 기동 시에만 적용됨)
+      # ⚠️ 기존 emqx_data 볼륨이 있으면 효과 없음 — 볼륨 삭제 후 재기동하거나 대시보드에서 직접 변경
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_ADMIN_PASSWORD:?EMQX 관리자 비밀번호를 .env에 설정하세요}
     volumes:
       - emqx_data:/opt/emqx/data
       - emqx_log:/opt/emqx/log

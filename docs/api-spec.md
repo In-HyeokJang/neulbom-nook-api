@@ -2,7 +2,7 @@
 
 **버전**: v1  
 **Base URL**: `https://api.nook.io/api/v1` (운영) / `http://localhost:8080/api/v1` (로컬)  
-**Swagger UI**: `http://localhost:8080/swagger-ui.html`  
+**Swagger UI**: `http://localhost:8080/swagger-ui.html` (dev 프로파일만)  
 **OpenAPI JSON**: `http://localhost:8080/v3/api-docs`
 
 ---
@@ -14,7 +14,7 @@
 Authorization: Bearer {accessToken}
 ```
 - `POST /auth/signup` 또는 `POST /auth/login` 응답의 `data.accessToken`을 사용
-- 만료 시간: **30분** (운영), 1시간 (개발)
+- 만료 시간: **30분**
 - 만료 후 `POST /auth/refresh`로 갱신
 
 ### 기기 인증 (Device Key)
@@ -59,6 +59,7 @@ X-Device-Key: {deviceKey}
 | `INVALID_CREDENTIALS` | 401 | 이메일 또는 비밀번호 불일치 |
 | `INVALID_TOKEN` | 401 | 유효하지 않은 Refresh 토큰 |
 | `TOKEN_EXPIRED` | 401 | 만료된 Refresh 토큰 |
+| `RATE_LIMIT_EXCEEDED` | 429 | 로그인 시도 횟수 초과 (IP 기준 15분 내 5회) |
 | `DEVICE_NOT_FOUND` | 404 | 기기를 찾을 수 없거나 권한 없음 |
 | `SETTING_NOT_FOUND` | 404 | 기기 설정을 찾을 수 없음 |
 | `USER_NOT_FOUND` | 404 | 사용자를 찾을 수 없음 |
@@ -81,7 +82,8 @@ X-Device-Key: {deviceKey}
 ```json
 {
   "email": "user@example.com",
-  "password": "password123"
+  "password": "password123",
+  "nickname": "내닉네임"
 }
 ```
 
@@ -89,6 +91,7 @@ X-Device-Key: {deviceKey}
 |------|------|------|------|
 | `email` | string | NotBlank, 이메일 형식 | 로그인 이메일 |
 | `password` | string | NotBlank, 최소 8자 | 비밀번호 |
+| `nickname` | string | optional, 2~20자 | 표시 이름 (미입력 시 이메일 앞부분 자동 설정) |
 
 **응답 201 Created**
 ```json
@@ -105,7 +108,16 @@ X-Device-Key: {deviceKey}
 
 #### `POST /api/v1/auth/login` — 로그인
 
-인증 불필요.
+인증 불필요.  
+⚠️ IP 기준 **15분 내 5회** 초과 시 `429 RATE_LIMIT_EXCEEDED` 반환.
+
+**요청**
+```json
+{
+  "email": "user@example.com",
+  "password": "password123"
+}
+```
 
 **응답 200 OK**
 ```json
@@ -124,11 +136,100 @@ X-Device-Key: {deviceKey}
 
 인증 불필요. 사용된 Refresh 토큰은 즉시 폐기됩니다.
 
+**요청**
+```json
+{ "refreshToken": "eyJhbGciOiJIUzUxMiJ9..." }
+```
+
 **응답 200 OK** — 새 토큰 쌍 반환
 
 ---
 
-### Device (기기) — Phase 3~4 구현 완료
+#### `DELETE /api/v1/auth/logout` — 로그아웃
+
+**인증**: `Authorization: Bearer {accessToken}`
+
+현재 사용자의 모든 Refresh 토큰을 폐기합니다.
+
+**응답 204 No Content**
+
+---
+
+### User (사용자 프로필)
+
+---
+
+#### `GET /api/v1/users/me` — 내 프로필 조회
+
+**인증**: `Authorization: Bearer {accessToken}`
+
+**응답 200 OK**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "email": "user@example.com",
+    "nickname": "내닉네임",
+    "role": "USER",
+    "createdAt": "2026-06-17T09:00:00+09:00"
+  }
+}
+```
+
+---
+
+#### `PUT /api/v1/users/me` — 프로필 수정
+
+**인증**: `Authorization: Bearer {accessToken}`
+
+**요청**
+```json
+{ "nickname": "새닉네임" }
+```
+
+| 필드 | 타입 | 제약 | 설명 |
+|------|------|------|------|
+| `nickname` | string | NotBlank, 2~20자 | 변경할 닉네임 |
+
+**응답 200 OK** — 수정된 프로필 반환
+
+**오류 응답** — `400 VALIDATION_ERROR`
+
+---
+
+### Subscription (구독)
+
+---
+
+#### `GET /api/v1/subscriptions/me` — 내 구독 정보 조회
+
+**인증**: `Authorization: Bearer {accessToken}`
+
+구독 이력이 없으면 기본 FREE 플랜으로 응답합니다.
+
+**응답 200 OK**
+```json
+{
+  "success": true,
+  "data": {
+    "planType": "FREE",
+    "status": "ACTIVE",
+    "startedAt": null,
+    "expiredAt": null
+  }
+}
+```
+
+| `planType` 값 | 설명 |
+|--------------|------|
+| `FREE` | 무료 플랜 |
+| `BASIC` | 베이직 구독 |
+| `PRO` | 프로 구독 |
+
+---
+
+### Device (기기)
 
 ---
 
@@ -136,19 +237,21 @@ X-Device-Key: {deviceKey}
 
 **인증**: `Authorization: Bearer {accessToken}`
 
-`device_key`는 서버에서 UUID 기반 32자리 16진수로 자동 생성됩니다.
-**⚠️ device_key는 이 응답에서만 전체 값이 노출됩니다. 이후 조회 시 마스킹 처리됩니다.**
+`device_key`는 서버에서 자동 생성됩니다.  
+**⚠️ device_key는 이 응답에서만 전체 값이 노출됩니다. ESP32에 저장해두세요.**
 
 **요청**
 ```json
 {
-  "name": "베란다 기기"
+  "name": "베란다 기기",
+  "zone": "베란다1"
 }
 ```
 
 | 필드 | 타입 | 제약 | 설명 |
 |------|------|------|------|
 | `name` | string | NotBlank, 최대 100자 | 사용자 지정 기기명 |
+| `zone` | string | optional, 최대 50자 | 설치 구역 |
 
 **응답 201 Created**
 ```json
@@ -157,10 +260,11 @@ X-Device-Key: {deviceKey}
   "data": {
     "id": "550e8400-e29b-41d4-a716-446655440000",
     "name": "베란다 기기",
+    "zone": "베란다1",
     "deviceKey": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
     "status": "OFFLINE",
     "lastSeenAt": null,
-    "createdAt": "2026-06-16T12:00:00+09:00"
+    "createdAt": "2026-06-17T09:00:00+09:00"
   }
 }
 ```
@@ -171,7 +275,7 @@ X-Device-Key: {deviceKey}
 
 **인증**: `Authorization: Bearer {accessToken}`
 
-소프트 삭제된 기기(`isActive=false`)는 목록에서 제외됩니다. `deviceKey`는 마스킹 처리됩니다.
+소프트 삭제된 기기는 제외됩니다. `deviceKey`는 마스킹 처리됩니다.
 
 **응답 200 OK**
 ```json
@@ -181,10 +285,11 @@ X-Device-Key: {deviceKey}
     {
       "id": "550e8400-e29b-41d4-a716-446655440000",
       "name": "베란다 기기",
-      "deviceKey": "a1b2c3...c3d4",
+      "zone": "베란다1",
+      "deviceKey": "a1b2c3d4...c3d4",
       "status": "ONLINE",
-      "lastSeenAt": "2026-06-16T12:30:00+09:00",
-      "createdAt": "2026-06-16T12:00:00+09:00"
+      "lastSeenAt": "2026-06-17T09:30:00+09:00",
+      "createdAt": "2026-06-17T09:00:00+09:00"
     }
   ]
 }
@@ -196,11 +301,7 @@ X-Device-Key: {deviceKey}
 
 **인증**: `Authorization: Bearer {accessToken}`
 
-**경로 파라미터**: `id` — 기기 UUID
-
-**응답 200 OK** — `deviceKey`는 마스킹 처리 (`a1b2c3d4...c3d4`)
-
-**오류 응답 404** — `DEVICE_NOT_FOUND`
+**오류**: `404 DEVICE_NOT_FOUND`
 
 ---
 
@@ -208,11 +309,7 @@ X-Device-Key: {deviceKey}
 
 **인증**: `Authorization: Bearer {accessToken}`
 
-기기를 비활성화(`isActive=false`)합니다. 연결된 급수 스케줄도 자동 취소됩니다.
-
 **응답 204 No Content**
-
-**오류 응답 404** — `DEVICE_NOT_FOUND`
 
 ---
 
@@ -220,7 +317,7 @@ X-Device-Key: {deviceKey}
 
 **인증**: `Authorization: Bearer {accessToken}`
 
-MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 제어 명령을 발행합니다.
+MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 명령을 발행합니다.
 
 **요청**
 ```json
@@ -232,52 +329,14 @@ MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 제어 명령을 발행합�
 
 | 필드 | 타입 | 제약 | 설명 |
 |------|------|------|------|
-| `action` | string | NotBlank, 최대 50자 | 명령 종류 (`water`, `light_on`, `light_off` 등) |
+| `action` | string | 영문자·숫자·`_`만 허용 | 명령 종류 (`water`, `light_on` 등) |
 | `duration` | integer | nullable | 명령 지속 시간 (초) |
 
-**응답 200 OK**
-
-**오류 응답**
-- `404 DEVICE_NOT_FOUND` — 기기 없음
-- `503 MQTT_DISABLED` — MQTT 서비스 비활성화 상태
+**오류**: `404 DEVICE_NOT_FOUND`, `503 MQTT_DISABLED`
 
 ---
 
-### Sensor (센서 데이터) — Phase 3 구현 완료
-
----
-
-#### `GET /api/v1/devices/{deviceId}/sensor` — 센서 데이터 조회
-
-**인증**: `Authorization: Bearer {accessToken}`
-
-**경로 파라미터**: `deviceId` — 기기 UUID
-
-**쿼리 파라미터**:
-
-| 파라미터 | 타입 | 필수 | 설명 |
-|----------|------|------|------|
-| `from` | string (ISO-8601) | O | 조회 시작 일시 (예: `2026-06-16T00:00:00+09:00`) |
-| `to` | string (ISO-8601) | O | 조회 종료 일시 |
-
-**응답 200 OK** (최신순 정렬)
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "time": "2026-06-16T12:30:00+09:00",
-      "temperature": 25.50,
-      "humidity": 60.00,
-      "co2": 400.00
-    }
-  ]
-}
-```
-
----
-
-### DeviceSetting (기기 설정) — Phase 4 구현 완료
+### DeviceSetting (기기 설정 / 급수 스케줄)
 
 ---
 
@@ -290,8 +349,8 @@ MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 제어 명령을 발행합�
 {
   "success": true,
   "data": {
-    "id": "550e8400-0000-0000-0000-000000000001",
-    "deviceId": "550e8400-e29b-41d4-a716-446655440000",
+    "id": "...",
+    "deviceId": "...",
     "cropType": "상추",
     "waterIntervalMin": 60,
     "waterDurationSec": 5,
@@ -301,9 +360,7 @@ MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 제어 명령을 발행합�
 }
 ```
 
-**오류 응답**
-- `404 DEVICE_NOT_FOUND` — 기기 없음
-- `404 SETTING_NOT_FOUND` — 설정 미존재
+**오류**: `404 DEVICE_NOT_FOUND`, `404 SETTING_NOT_FOUND`
 
 ---
 
@@ -311,8 +368,8 @@ MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 제어 명령을 발행합�
 
 **인증**: `Authorization: Bearer {accessToken}`
 
-기기 설정을 저장하거나 수정합니다 (Upsert). 설정 저장과 동시에 급수 스케줄러가 자동으로 등록/변경됩니다.
-`isActive=false`로 설정하면 급수 스케줄러가 취소됩니다.
+저장과 동시에 급수 스케줄러가 자동 등록/변경됩니다.  
+`isActive=false`로 설정 시 스케줄러가 취소됩니다.
 
 **요청**
 ```json
@@ -324,18 +381,39 @@ MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 제어 명령을 발행합�
 }
 ```
 
-| 필드 | 타입 | 제약 | 설명 |
-|------|------|------|------|
-| `cropType` | string | NotBlank, 최대 50자 | 작물 종류 |
-| `waterIntervalMin` | integer | Min(1) | 급수 간격 (분) |
-| `waterDurationSec` | integer | Min(1) | 급수 지속 시간 (초) |
-| `isActive` | boolean | — | 스케줄러 활성화 여부 (기본값: true) |
+**응답 200 OK** — 저장된 설정 반환
 
-**응답 200 OK** — 저장된 설정 정보 반환
+---
 
-**오류 응답**
-- `400 VALIDATION_ERROR` — 유효성 오류
-- `404 DEVICE_NOT_FOUND` — 기기 없음
+### Sensor (센서 데이터)
+
+---
+
+#### `GET /api/v1/devices/{deviceId}/sensor` — 센서 데이터 조회
+
+**인증**: `Authorization: Bearer {accessToken}`
+
+**쿼리 파라미터**
+
+| 파라미터 | 타입 | 필수 | 설명 |
+|----------|------|------|------|
+| `from` | ISO-8601 | O | 시작 일시 (`2026-06-17T00:00:00+09:00`) |
+| `to` | ISO-8601 | O | 종료 일시 |
+
+**응답 200 OK** (최신순 정렬)
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "time": "2026-06-17T09:30:00+09:00",
+      "temperature": 25.50,
+      "humidity": 60.00,
+      "co2": 400.00
+    }
+  ]
+}
+```
 
 ---
 
@@ -343,24 +421,9 @@ MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 제어 명령을 발행합�
 
 | 토픽 | 방향 | 발행자 | 설명 |
 |------|------|--------|------|
-| `nook/{deviceId}/sensor` | ESP32 → API | ESP32 | 센서 데이터 (JSON) |
+| `nook/{deviceId}/sensor` | ESP32 → API | ESP32 | 센서 데이터 JSON |
 | `nook/{deviceId}/status` | ESP32 → API | ESP32 | `"online"` / `"offline"` |
-| `nook/{deviceId}/command` | API → ESP32 | nook-api | 제어 명령 (JSON) |
-
-**sensor 페이로드 예시:**
-```json
-{"temperature": 25.5, "humidity": 60.0, "co2": 400.0}
-```
-
-**command 페이로드 예시 (수동 명령):**
-```json
-{"action": "water", "duration": 5}
-```
-
-**command 페이로드 예시 (자동 급수 스케줄):**
-```json
-{"action": "water", "duration": 5}
-```
+| `nook/{deviceId}/command` | API → ESP32 | nook-api | 제어 명령 JSON |
 
 ---
 
@@ -371,20 +434,9 @@ Header: { "alg": "HS512" }
 Payload: {
   "jti": "UUID (토큰 고유 ID)",
   "sub": "userId (UUID)",
-  "iat": 발급시각 (epoch seconds),
-  "exp": 만료시각 (epoch seconds)
+  "iat": 발급 epoch,
+  "exp": 만료 epoch
 }
 ```
 
-알고리즘: HMAC-SHA512 (`HS512`)
-
----
-
-## Phase 5 예정 API (미구현)
-
-| 메서드 | 경로 | 설명 | 인증 |
-|--------|------|------|------|
-| `GET` | `/api/v1/users/me` | 내 프로필 조회 | Bearer |
-| `PUT` | `/api/v1/users/me` | 프로필 수정 | Bearer |
-| `DELETE` | `/api/v1/auth/logout` | 로그아웃 (Refresh 토큰 폐기) | Bearer |
-| `GET` | `/api/v1/subscriptions` | 구독 정보 조회 | Bearer |
+알고리즘: HMAC-SHA512 (`HS512`) / 만료: Access 30분, Refresh 7일

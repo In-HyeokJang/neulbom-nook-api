@@ -39,3 +39,9 @@ server:
 logging:
   level:
     com.neulbom.nook: INFO
+
+rate-limit:
+  login:
+    enabled: true
+    capacity: ${RATE_LIMIT_LOGIN_CAPACITY:5}
+    refill-minutes: ${RATE_LIMIT_LOGIN_REFILL_MINUTES:15}

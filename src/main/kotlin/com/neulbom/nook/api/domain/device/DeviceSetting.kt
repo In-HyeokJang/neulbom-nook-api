@@ -12,6 +12,10 @@ import java.util.UUID
  * @property waterIntervalMin  급수 간격 (분 단위)
  * @property waterDurationSec  급수 지속 시간 (초 단위)
  * @property isActive          급수 스케줄러 활성화 여부
+ * @property temperatureMax    온도 상한 알림 임계값 (°C, null=비활성)
+ * @property temperatureMin    온도 하한 알림 임계값 (°C, null=비활성)
+ * @property soilMoistureMin   토양수분 하한 알림 임계값 (%, null=비활성)
+ * @property humidityMin       습도 하한 알림 임계값 (%, null=비활성)
  */
 @Entity
 @Table(name = "device_settings")
@@ -32,6 +36,18 @@ class DeviceSetting(
 
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
+
+    @Column(name = "temperature_max")
+    var temperatureMax: Double? = null,
+
+    @Column(name = "temperature_min")
+    var temperatureMin: Double? = null,
+
+    @Column(name = "soil_moisture_min")
+    var soilMoistureMin: Double? = null,
+
+    @Column(name = "humidity_min")
+    var humidityMin: Double? = null,
 ) : BaseEntity() {
 
     @Id

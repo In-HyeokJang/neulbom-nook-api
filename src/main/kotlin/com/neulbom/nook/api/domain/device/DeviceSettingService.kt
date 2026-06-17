@@ -80,6 +80,10 @@ class DeviceSettingService(
             waterIntervalMin = request.waterIntervalMin
             waterDurationSec = request.waterDurationSec
             isActive = request.isActive
+            temperatureMax = request.temperatureMax
+            temperatureMin = request.temperatureMin
+            soilMoistureMin = request.soilMoistureMin
+            humidityMin = request.humidityMin
         } ?: deviceSettingRepository.save(
             DeviceSetting(
                 device = device,
@@ -87,6 +91,10 @@ class DeviceSettingService(
                 waterIntervalMin = request.waterIntervalMin,
                 waterDurationSec = request.waterDurationSec,
                 isActive = request.isActive,
+                temperatureMax = request.temperatureMax,
+                temperatureMin = request.temperatureMin,
+                soilMoistureMin = request.soilMoistureMin,
+                humidityMin = request.humidityMin,
             ),
         )
 

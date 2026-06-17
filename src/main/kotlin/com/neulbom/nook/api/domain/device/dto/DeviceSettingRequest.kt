@@ -11,6 +11,10 @@ import jakarta.validation.constraints.Size
  * @property waterIntervalMin  급수 간격 (분, 최소 1)
  * @property waterDurationSec  급수 지속 시간 (초, 최소 1)
  * @property isActive          스케줄러 활성화 여부 (기본값: true)
+ * @property temperatureMax    온도 상한 알림 임계값 (°C, null=비활성)
+ * @property temperatureMin    온도 하한 알림 임계값 (°C, null=비활성)
+ * @property soilMoistureMin   토양수분 하한 알림 임계값 (%, null=비활성)
+ * @property humidityMin       습도 하한 알림 임계값 (%, null=비활성)
  */
 data class DeviceSettingRequest(
     @field:NotBlank(message = "작물 종류는 필수입니다.")
@@ -24,4 +28,10 @@ data class DeviceSettingRequest(
     val waterDurationSec: Int,
 
     val isActive: Boolean = true,
+
+    // 알림 임계값 — null 전송 시 해당 항목 알림 비활성화
+    val temperatureMax: Double? = null,
+    val temperatureMin: Double? = null,
+    val soilMoistureMin: Double? = null,
+    val humidityMin: Double? = null,
 )

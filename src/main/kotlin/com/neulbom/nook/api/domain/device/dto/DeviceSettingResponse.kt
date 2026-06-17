@@ -13,6 +13,10 @@ import java.util.UUID
  * @property waterIntervalMin  급수 간격 (분)
  * @property waterDurationSec  급수 지속 시간 (초)
  * @property isActive          스케줄러 활성화 여부
+ * @property temperatureMax    온도 상한 알림 임계값 (null=비활성)
+ * @property temperatureMin    온도 하한 알림 임계값 (null=비활성)
+ * @property soilMoistureMin   토양수분 하한 알림 임계값 (null=비활성)
+ * @property humidityMin       습도 하한 알림 임계값 (null=비활성)
  * @property updatedAt         마지막 수정 일시
  */
 data class DeviceSettingResponse(
@@ -22,6 +26,10 @@ data class DeviceSettingResponse(
     val waterIntervalMin: Int,
     val waterDurationSec: Int,
     val isActive: Boolean,
+    val temperatureMax: Double?,
+    val temperatureMin: Double?,
+    val soilMoistureMin: Double?,
+    val humidityMin: Double?,
     val updatedAt: OffsetDateTime,
 ) {
     companion object {
@@ -38,6 +46,10 @@ data class DeviceSettingResponse(
             waterIntervalMin = setting.waterIntervalMin,
             waterDurationSec = setting.waterDurationSec,
             isActive = setting.isActive,
+            temperatureMax = setting.temperatureMax,
+            temperatureMin = setting.temperatureMin,
+            soilMoistureMin = setting.soilMoistureMin,
+            humidityMin = setting.humidityMin,
             updatedAt = setting.updatedAt,
         )
     }

@@ -45,6 +45,22 @@ class SensorService(
     }
 
     /**
+     * 특정 기기의 가장 최신 센서 데이터 1건을 조회합니다.
+     * 대시보드 현재값 카드 초기 로드 및 30초 폴링에 사용합니다.
+     *
+     * @param deviceId 기기 UUID
+     * @param userId   요청 사용자 ID (소유권 검증용)
+     * @return 최신 SensorDataResponse, 데이터 없으면 null
+     * @throws BusinessException 기기를 찾을 수 없거나 권한 없는 경우
+     */
+    fun findLatestByDevice(deviceId: UUID, userId: UUID): SensorDataResponse? {
+        deviceRepository.findByIdAndUserId(deviceId, userId)
+            ?: throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
+        return sensorDataRepository.findTopByDeviceIdOrderByTimeDesc(deviceId)
+            ?.let { SensorDataResponse.from(it) }
+    }
+
+    /**
      * 특정 기기의 시간 범위 내 센서 데이터를 조회합니다.
      * 기기가 없거나 현재 사용자 소유가 아니면 404를 던집니다.
      *

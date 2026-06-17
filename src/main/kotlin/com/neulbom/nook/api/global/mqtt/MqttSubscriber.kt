@@ -1,6 +1,6 @@
 package com.neulbom.nook.api.global.mqtt
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.neulbom.nook.api.domain.device.DeviceService
 import com.neulbom.nook.api.domain.device.DeviceStatus
 import com.neulbom.nook.api.domain.sensor.SensorService

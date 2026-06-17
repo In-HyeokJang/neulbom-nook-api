@@ -22,6 +22,28 @@ import java.util.UUID
 class SensorController(private val sensorService: SensorService) {
 
     /**
+     * 특정 기기의 가장 최신 센서 데이터 1건을 반환합니다.
+     * 대시보드 현재값 카드 초기 로드 및 30초 폴링에 사용합니다.
+     *
+     * @param deviceId 기기 UUID
+     * @return 최신 센서 데이터 1건 (데이터 없으면 data=null)
+     */
+    @Operation(
+        summary = "최신 센서 데이터 조회",
+        description = "기기의 가장 최근 센서 측정값 1건을 반환합니다. 대시보드 현재값 표시용.",
+    )
+    @ApiResponses(
+        SwaggerApiResponse(responseCode = "200", description = "조회 성공 (데이터 없으면 data=null)"),
+        SwaggerApiResponse(responseCode = "401", description = "인증 필요"),
+        SwaggerApiResponse(responseCode = "404", description = "기기 없음 또는 권한 없음 (DEVICE_NOT_FOUND)"),
+    )
+    @GetMapping("/latest")
+    fun getLatestSensorData(
+        @PathVariable deviceId: UUID,
+    ): ApiResponse<SensorDataResponse?> =
+        ApiResponse.ok(sensorService.findLatestByDevice(deviceId, currentUserId()))
+
+    /**
      * 특정 기기의 시간 범위 내 센서 데이터를 조회합니다.
      *
      * @param deviceId 기기 UUID

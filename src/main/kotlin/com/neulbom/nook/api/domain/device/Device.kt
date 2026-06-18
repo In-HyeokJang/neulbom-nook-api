@@ -26,7 +26,8 @@ class Device(
     @Column(nullable = false)
     var name: String,
 
-    @Column(name = "device_key", nullable = false, unique = true)
+    // unique 제약은 DB partial unique index(V12)가 담당 — JPA 레벨 unique=true 불필요
+    @Column(name = "device_key", nullable = false)
     val deviceKey: String,
 
     @Column(nullable = false)

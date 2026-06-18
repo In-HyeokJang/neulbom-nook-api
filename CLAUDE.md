@@ -665,18 +665,24 @@ start build/reports/tests/test/index.html # Windows
 ### Phase별 필수 테스트 목록
 
 **Phase 1**
-- [ ] UserRepository 저장/조회 테스트
-- [ ] DeviceRepository 저장/조회 테스트
-- [ ] 공통 응답 래퍼 직렬화 테스트
-- [ ] Health Check API 테스트 (`GET /actuator/health`)
+- [x] UserRepository 저장/조회 테스트 — UserServiceTest.kt
+- [x] DeviceRepository 저장/조회 테스트 — DeviceServiceTest.kt
+- [x] 공통 응답 래퍼 직렬화 테스트 — NookApiApplicationTests.kt
+- [x] Health Check API 테스트 (`GET /actuator/health`) — NookApiApplicationTests.kt
 
 **Phase 2**
-- [ ] 회원가입 API 테스트
-- [ ] 로그인 → JWT 발급 테스트
-- [ ] JWT 검증 테스트 (유효/만료/변조)
-- [ ] device_key 인증 테스트
+- [x] 회원가입 API 테스트 — AuthControllerIntegrationTest.kt
+- [x] 로그인 → JWT 발급 테스트 — AuthControllerIntegrationTest.kt
+- [x] JWT 검증 테스트 (유효/만료/변조) — JwtTokenProviderTest.kt
+- [x] device_key 인증 테스트 — DeviceControllerIntegrationTest.kt
 
-**Phase 3 이후**
+**Phase 3**
+- [ ] MQTT 센서 수신 → DB 저장 통합 테스트
+- [ ] 기기 등록/조회/삭제 API 테스트 → DeviceControllerIntegrationTest.kt 확장
+- [ ] 회원 탈퇴 API 테스트 (기기 비활성화, 토큰 무효화 검증)
+- [ ] 닉네임 중복 체크 테스트 (가입/수정)
+
+**Phase 4 이후**
 - 각 Phase 시작 시 테스트 목록 추가
 - 
 ## 16. 개발 데이터 관리
@@ -691,3 +697,170 @@ start build/reports/tests/test/index.html # Windows
 - main   : 배포용, 직접 푸시 절대 금지
 - dev    : 개발 통합, 여기서 작업
 - feature/기능명 : 기능별 브랜치 → dev로 PR
+
+---
+
+## 18. 기기 소유권 정책 (Device Ownership Policy)
+
+**결정 날짜: 2026-06-18**
+
+### 탈퇴 시 처리
+1. 해당 사용자의 모든 기기 `is_active = false` (소프트 삭제)
+2. 연결된 급수 스케줄 전부 취소
+3. 기존 센서 데이터는 이전 `devices` 레코드에 연결된 채로 보존 (AI 학습 데이터)
+
+### 재등록 정책
+- 탈퇴 후 동일 ESP32를 다른 사람(또는 재가입 본인)이 등록하면 **새 `Device` 레코드** 생성
+- 이전 기기의 히스토리와 완전히 분리됨 (새 출발)
+- DB: `devices.device_key`에 **partial unique index** (`WHERE is_active = true`) 적용 → 동시에 2명이 같은 기기 소유 불가
+
+### DB 마이그레이션
+- V12__fix_device_key_ownership.sql: 기존 전역 UNIQUE 제거 → partial unique 적용
+
+### API
+- `DELETE /api/v1/users/me` — 회원 탈퇴
+
+---
+
+## 19. 닉네임 정책
+
+**결정 날짜: 2026-06-18**
+
+- 닉네임은 **활성 사용자 내에서 고유**해야 함
+- 이유: 게시판/커뮤니티에서 사용자 식별자로 사용됨
+- 탈퇴한 사용자의 닉네임은 재사용 가능 (partial unique index: `WHERE is_deleted = false`)
+- DB: V11__add_nickname_unique.sql
+- 코드: 회원가입·닉네임 수정 시 중복 체크 (BusinessException: `NICKNAME_DUPLICATE`)
+
+---
+
+## 20. 인증 강화 계획 (미래 개발 — 잊지 말 것)
+
+**⚠️ 유료 구독 연동 전에 반드시 구현해야 합니다.**
+
+| 항목 | 필요 시점 | 이유 |
+|------|----------|------|
+| **이메일 인증** | 구독 전환 직전 | 비밀번호 찾기, 계정 복구 |
+| **휴대전화 인증 (SMS)** | 결제 연동 시 | 전자금융거래법, PG사 요구사항 |
+| **카카오 소셜 로그인** | Phase 6~7 | 사용자 편의성 |
+| **토스 본인인증** | 유료 결제 시 | 실명 확인 의무 |
+
+### 개발 시 구현 위치
+- 이메일 인증: `AuthService.signup()` → 가입 후 인증 메일 발송 → `GET /auth/verify?token=xxx`
+- SMS: Spring Boot + 카카오 알림톡 or NHN Cloud SMS
+- 소셜 로그인: Spring Security OAuth2 Client
+- 토스: 토스페이먼츠 본인인증 API
+
+---
+
+## 21. TimescaleDB 데이터 관리 정책
+
+**MQTT 수신 주기 권장: 30초 ~ 5분 (펌웨어에서 설정)**
+
+| 레이어 | 정책 | 적용 마이그레이션 |
+|--------|------|-----------------|
+| 압축 | 7일 이상 청크 자동 압축 (~90% 절약) | V13 |
+| 보존 | 2년(730일) 이후 자동 삭제 | V13 |
+| 집계 | `sensor_data_hourly` 연속 집계 뷰 | V13 |
+
+### 차트 API 조회 전략
+- **24시간 이내**: `sensor_data` 원본 조회
+- **24시간 이상**: `sensor_data_hourly` 집계 뷰 조회 (1시간 단위 평균)
+- Phase 4에서 `SensorController`에 이 분기 로직 구현 필요
+
+### AI 데이터 전략 (Phase 8+)
+- 센서 데이터를 작물 재배 주기별로 집계 → AI 모델 학습 데이터
+- `device_settings.crop_type` + 수확 이력이 레이블 역할
+- "다른 사람들의 상추 재배 패턴" → 최적 급수 제안 기능
+
+---
+
+## 22. 작물 수확 & 재배 사이클 기획
+
+**결정 날짜: 2026-06-18 (Phase 4~5 구현 예정)**
+
+### 개념
+- 기기에 항상 같은 작물이 자라는 게 아님 → 작물 교체 시 이력 관리 필요
+- 새 작물 등록 시 이전 재배 이력을 "수확 완료"로 처리
+
+### 데이터 모델 변경 필요
+`device_settings`를 작물 재배 이력 테이블로 발전시킴:
+
+```
+crop_cycles (작물 재배 이력)
+  id, device_id, crop_type
+  started_at (재배 시작)
+  harvested_at (수확일 — null이면 현재 재배 중)
+  water_interval_min, water_duration_sec
+  is_active (스케줄러 ON/OFF)
+  notes (메모)
+```
+
+### API 설계 (예시)
+- `POST /devices/{id}/crops` — 새 작물 재배 시작 (이전 작물 자동 수확 처리)
+- `PATCH /devices/{id}/crops/current/harvest` — 현재 작물 수확 처리
+- `GET /devices/{id}/crops` — 재배 이력 조회
+
+### 연계 기능
+- 재배 기간 + 센서 데이터 → AI 학습 레이블
+- 수확량/성장 메모 → 커뮤니티 게시판 공유
+
+---
+
+## 23. Redis / Kafka 도입 계획 (미래 — 잊지 말 것)
+
+**현재: 필요 없음. 아래 시점에 반드시 도입.**
+
+### Redis (Phase 5~6, 사용자 100명+ 시점)
+도입 위치: `build.gradle.kts` + `RedisConfig.kt`
+
+| 용도 | 구현 위치 | 이유 |
+|------|---------|------|
+| JWT Refresh Token 저장 | `RefreshTokenRepository` → Redis 구현체 | DB 부하 감소, TTL 자동 관리 |
+| 센서 최신값 캐시 | `SensorService.findLatestByDevice()` | 30초 폴링 → Redis 캐시로 DB 조회 최소화 |
+| 로그인 Rate Limit | `LoginRateLimitFilter` 현재 in-memory → Redis | 서버 재시작 시 카운터 유지 |
+| 세션/캐시 | Spring Cache + `@Cacheable` | 기기 목록, 설정 등 조회 빈번 데이터 |
+
+```kotlin
+// 도입 시 의존성 추가
+implementation("org.springframework.boot:spring-boot-starter-data-redis")
+```
+
+### Kafka (MSA 전환 시점, Phase 9+)
+도입 위치: 별도 `nook-event` 서비스
+
+| 용도 | 토픽 | 이유 |
+|------|------|------|
+| MQTT 이벤트 팬아웃 | `sensor.data.received` | 알림/AI/로깅 서비스 분리 |
+| 알림 발송 | `notification.trigger` | 비동기 처리, 재시도 보장 |
+| 결제 이벤트 | `subscription.changed` | 서비스 간 데이터 일관성 |
+
+---
+
+## 24. 우선순위 작업 목록 (2026-06-18 기준)
+
+### 즉시 (Phase 3 완료)
+- [ ] Phase 3 테스트 실행 통과 확인 (`./gradlew test`)
+- [ ] MQTT 센서 수신 → DB 저장 통합 테스트 작성
+- [ ] 회원 탈퇴 API 테스트 작성 (기기 비활성화, 토큰 무효화)
+- [ ] 닉네임 중복 체크 테스트 작성
+- [ ] docker compose up으로 실제 연동 테스트
+
+### Phase 4 (센서 + 스케줄러)
+- [ ] 차트 API 조회 전략 구현 (24h 이내=raw, 이상=hourly 집계 뷰)
+- [ ] 동적 스케줄러 자동급수 규칙 완성
+- [ ] 작물 재배 사이클 모델 설계 (crop_cycles 테이블 추가)
+
+### Phase 5 (nook-web 연동)
+- [ ] nook-web PWA manifest.json 및 아이콘 추가
+- [ ] 실제 API 서버와 연동 테스트
+
+### Phase 6 이전 (베타 출시 전 필수)
+- [ ] 이메일 인증 시스템 구현 (→ 섹션 20 참고)
+- [ ] 작물 수확/재등록 API 구현 (→ 섹션 22 참고)
+- [ ] Redis 도입 (Rate Limit 영속화, 토큰 캐시) (→ 섹션 23 참고)
+
+### 장기 (유료화 전 필수)
+- [ ] 휴대전화 인증 / 토스 본인인증 (→ 섹션 20 참고)
+- [ ] 소셜 로그인 (카카오)
+- [ ] 구독 결제 연동 (PG사)

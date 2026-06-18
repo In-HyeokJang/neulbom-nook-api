@@ -57,7 +57,7 @@ class DeviceServiceTest {
         // given
         val user = User(email = "user@test.com", passwordHash = "hash", nickname = "tester")
         `when`(userRepository.findById(userId)).thenReturn(Optional.of(user))
-        `when`(deviceRepository.existsByDeviceKey(org.mockito.ArgumentMatchers.anyString())).thenReturn(false)
+        `when`(deviceRepository.existsByDeviceKeyAndIsActiveTrue(org.mockito.ArgumentMatchers.anyString())).thenReturn(false)
         `when`(deviceRepository.save(org.mockito.ArgumentMatchers.any(Device::class.java))).thenAnswer { invocation ->
             val device = invocation.arguments[0] as Device
             // Device.id 는 val (null) 이므로 reflection 으로 UUID 주입

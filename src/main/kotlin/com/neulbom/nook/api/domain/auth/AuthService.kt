@@ -42,6 +42,9 @@ class AuthService(
         }
         val nickname = request.nickname?.takeIf { it.isNotBlank() }
             ?: request.email.substringBefore("@")
+        if (userRepository.existsByNicknameActive(nickname)) {
+            throw BusinessException("NICKNAME_DUPLICATE", "이미 사용 중인 닉네임입니다.")
+        }
         val user = userRepository.save(
             User(
                 email = request.email,

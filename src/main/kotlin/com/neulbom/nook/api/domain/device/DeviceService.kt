@@ -139,8 +139,23 @@ class DeviceService(
     }
 
     /**
+     * 회원 탈퇴 시 해당 사용자의 모든 활성 기기를 비활성화하고 급수 스케줄을 취소합니다.
+     *
+     * @param userId 탈퇴 사용자 ID
+     */
+    @Transactional
+    fun deactivateAllByUserId(userId: UUID) {
+        val devices = deviceRepository.findAllByUserIdAndIsActiveTrue(userId)
+        devices.forEach { device ->
+            device.isActive = false
+            dynamicSchedulerService.cancel(device.id!!)
+        }
+    }
+
+    /**
      * 중복되지 않는 device_key를 생성합니다.
      * UUID 기반 32자리 16진수 문자열입니다.
+     * 활성 기기(is_active=true) 중 중복이 없을 때까지 재시도합니다.
      *
      * @return 고유한 device_key 문자열
      */
@@ -148,7 +163,7 @@ class DeviceService(
         var key: String
         do {
             key = UUID.randomUUID().toString().replace("-", "")
-        } while (deviceRepository.existsByDeviceKey(key))
+        } while (deviceRepository.existsByDeviceKeyAndIsActiveTrue(key))
         return key
     }
 }

@@ -1,6 +1,6 @@
 -- 작물 재배 사이클 이력 테이블
 -- harvested_at IS NULL = 현재 재배 중, NOT NULL = 수확 완료
-CREATE TABLE crop_cycles (
+CREATE TABLE IF NOT EXISTS crop_cycles (
     id                  UUID         PRIMARY KEY DEFAULT uuid_generate_v4(),
     device_id           UUID         NOT NULL REFERENCES devices(id),
     crop_type           VARCHAR(50)  NOT NULL,
@@ -15,9 +15,9 @@ CREATE TABLE crop_cycles (
 );
 
 -- 기기별 이력 조회 인덱스
-CREATE INDEX idx_crop_cycles_device_id ON crop_cycles(device_id);
+CREATE INDEX IF NOT EXISTS idx_crop_cycles_device_id ON crop_cycles(device_id);
 -- 현재 재배 중인 사이클 조회 최적화 (harvested_at IS NULL 조건)
-CREATE INDEX idx_crop_cycles_current   ON crop_cycles(device_id) WHERE harvested_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_crop_cycles_current   ON crop_cycles(device_id) WHERE harvested_at IS NULL;
 
 COMMENT ON TABLE  crop_cycles                         IS '기기별 작물 재배 이력 테이블. harvested_at IS NULL이면 현재 재배 중.';
 COMMENT ON COLUMN crop_cycles.id                      IS '재배 사이클 고유 식별자 (PK)';

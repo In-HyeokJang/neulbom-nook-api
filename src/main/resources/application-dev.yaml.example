@@ -26,6 +26,8 @@ spring:
     enabled: true
     # dev/V99__sample_data.sql 포함 — 로컬 개발용 데모 데이터 (demo@nook.com / password1)
     locations: classpath:db/migration,classpath:db/migration/dev
+    # V99(샘플데이터)가 V9보다 먼저 적용된 이력이 있어 out-of-order 필수
+    out-of-order: true
 
 jwt:
   # 최소 256비트(32자 이상) 랜덤 문자열로 변경하세요. 프로덕션 키 재사용 금지.

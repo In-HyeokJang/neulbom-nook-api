@@ -25,6 +25,7 @@ spring-shell.log
 .env
 .env.*
 !.env.example
+deploy/ec2.env
 *.pem
 *.key
 *.p12

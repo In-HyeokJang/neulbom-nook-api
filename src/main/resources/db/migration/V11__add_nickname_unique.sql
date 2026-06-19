@@ -30,6 +30,6 @@ BEGIN
 END $$;
 
 -- 활성 사용자만 닉네임 고유 (탈퇴자 닉네임 재사용 허용)
-CREATE UNIQUE INDEX uq_users_nickname_active ON users(nickname) WHERE is_deleted = false;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_nickname_active ON users(nickname) WHERE is_deleted = false;
 
 COMMENT ON INDEX uq_users_nickname_active IS '활성 사용자 닉네임 고유 인덱스 (게시판 사용자 식별용, 탈퇴자 닉네임 재사용 허용)';

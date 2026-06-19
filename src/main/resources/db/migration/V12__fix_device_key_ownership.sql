@@ -10,6 +10,6 @@
 ALTER TABLE devices DROP CONSTRAINT IF EXISTS devices_device_key_key;
 
 -- 활성 기기만 device_key 고유 (탈퇴 후 재등록 허용)
-CREATE UNIQUE INDEX uq_devices_device_key_active ON devices(device_key) WHERE is_active = true;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_devices_device_key_active ON devices(device_key) WHERE is_active = true;
 
 COMMENT ON INDEX uq_devices_device_key_active IS '활성 기기의 device_key 고유 인덱스. is_active=false 기기는 제외하여 탈퇴 후 재등록 허용.';

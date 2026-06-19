@@ -35,7 +35,7 @@ class DeviceSettingService(
      */
     @EventListener(ApplicationReadyEvent::class)
     fun restoreSchedulers() {
-        val activeSettings = deviceSettingRepository.findAllByIsActiveTrue()
+        val activeSettings = deviceSettingRepository.findAllByIsActiveTrueWithDevice()
         activeSettings.forEach { setting ->
             dynamicSchedulerService.register(setting.device.id!!, setting)
         }

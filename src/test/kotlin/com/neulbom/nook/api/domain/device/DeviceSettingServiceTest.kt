@@ -11,6 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.InjectMocks
 import org.mockito.Mock
 import org.mockito.Mockito.*
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.junit.jupiter.MockitoExtension
 import java.util.UUID
 
@@ -159,5 +160,49 @@ class DeviceSettingServiceTest {
             deviceSettingService.findByDeviceId(deviceId, userId)
         }
         assertEquals("SETTING_NOT_FOUND", ex.errorCode)
+    }
+
+    // ───────────────────── restoreSchedulers ─────────────────────
+
+    @Test
+    fun `restoreSchedulers registers active settings on startup`() {
+        // given — 활성 설정 2개
+        val device2Id = UUID.randomUUID()
+        val mockDevice2 = mock(Device::class.java)
+        lenient().`when`(mockDevice2.id).thenReturn(device2Id)
+        val setting1 = DeviceSetting(
+            device = mockDevice,
+            cropType = "상추",
+            waterIntervalMin = 60,
+            waterDurationSec = 5,
+            isActive = true,
+        )
+        val setting2 = DeviceSetting(
+            device = mockDevice2,
+            cropType = "바질",
+            waterIntervalMin = 30,
+            waterDurationSec = 3,
+            isActive = true,
+        )
+        `when`(deviceSettingRepository.findAllByIsActiveTrueWithDevice()).thenReturn(listOf(setting1, setting2))
+
+        // when
+        deviceSettingService.restoreSchedulers()
+
+        // then — 2개 모두 register 호출
+        verify(dynamicSchedulerService).register(deviceId, setting1)
+        verify(dynamicSchedulerService).register(device2Id, setting2)
+    }
+
+    @Test
+    fun `restoreSchedulers does nothing when no active settings`() {
+        // given — 활성 설정 없음
+        `when`(deviceSettingRepository.findAllByIsActiveTrueWithDevice()).thenReturn(emptyList())
+
+        // when
+        deviceSettingService.restoreSchedulers()
+
+        // then — register 한 번도 호출되지 않음
+        verifyNoInteractions(dynamicSchedulerService)
     }
 }

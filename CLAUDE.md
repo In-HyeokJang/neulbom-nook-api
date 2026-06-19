@@ -929,9 +929,12 @@ implementation("org.springframework.boot:spring-boot-starter-data-redis")
 - [x] `./gradlew test` 74개 전체 PASS ✅
 - [x] TypeScript `tsc --noEmit` 에러 0개 ✅
 
-### Phase 4 Step 2 — 동적 스케줄러 (다음)
-- [ ] 앱 재시작 후 활성 스케줄 복원 로직 검증 (DynamicSchedulerService)
-- [ ] 스케줄러 시작/중지 API 통합 테스트
+### Phase 4 Step 2 — 동적 스케줄러 ✅ 완료 (2026-06-19)
+- [x] 앱 재시작 후 활성 스케줄 복원 로직 검증 (DeviceSettingService.restoreSchedulers)
+- [x] `DeviceSettingRepository.findAllByIsActiveTrueWithDevice()` — JOIN FETCH N+1 방지
+- [x] `DeviceSettingServiceTest` restoreSchedulers 2케이스 추가 (총 7개)
+- [x] 스케줄러 시작/중지 API 통합 테스트 8개 확인 (DeviceSettingControllerIntegrationTest)
+- [x] `./gradlew test` 76개 전체 PASS ✅
 
 ### Phase 4 Step 3 — 작물 재배 사이클
 - [ ] V14 마이그레이션 (crop_cycles 테이블)

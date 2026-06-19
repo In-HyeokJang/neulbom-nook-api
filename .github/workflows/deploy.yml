@@ -16,13 +16,16 @@ jobs:
     name: JAR 빌드 → GHCR Push → EC2 재시작
     runs-on: ubuntu-latest
 
-    env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/nook-api
-
     steps:
       # ── 1. 소스 체크아웃 ───────────────────────────────────
       - name: 코드 체크아웃
         uses: actions/checkout@v4
+
+      # GHCR 이미지명 소문자 변환 (GitHub 유저명에 대문자 포함 시 Docker 태그 오류 방지)
+      - name: 소문자 이미지명 설정
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE=ghcr.io/${OWNER}/nook-api" >> $GITHUB_ENV
 
       # ── 2. JDK 21 설정 (Gradle 캐시 포함) ─────────────────
       - name: JDK 21 설정

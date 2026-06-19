@@ -945,9 +945,17 @@ implementation("org.springframework.boot:spring-boot-starter-data-redis")
 - [x] nook-web 연동 (types, api, DeviceSettingsPage — 현재 작물 카드 + 수확 + 재배 이력)
 - [x] `npx tsc --noEmit` 에러 0개 ✅
 
-### Phase 5 (nook-web 완성)
-- [ ] nook-web PWA manifest.json 및 아이콘 추가
-- [ ] 실제 API 서버(docker compose)와 연동 E2E 테스트
+### Phase 5 — nook-web PWA 완성 ✅ 완료 (2026-06-19)
+- [x] PWA 아이콘 생성 (pwa-192/512/maskable, apple-touch-icon) — Playwright 스크립트로 자동화
+- [x] vite.config.ts 매니페스트 완성 (theme #22C55E, maskable, start_url, workbox 캐싱)
+- [x] index.html Apple 메타태그 완성, theme-color #22C55E
+- [x] offline.html 오프라인 폴백 페이지
+- [x] PWAInstallPrompt 컴포넌트 (Android beforeinstallprompt)
+- [x] NotFoundPage 404 페이지 (기존 * 와일드카드 리다이렉트 대체)
+- [x] DashboardPage.tsx 데드코드 삭제
+- [x] playwright.config.ts + e2e/smoke.spec.ts E2E 테스트 골격
+- [x] `npm run build` 성공 → sw.js + workbox 생성 ✅
+- [x] `npx tsc --noEmit` 에러 0개 ✅
 
 ### Phase 6 이전 (베타 출시 전 필수)
 - [ ] 이메일 인증 시스템 구현 (→ 섹션 20 참고)

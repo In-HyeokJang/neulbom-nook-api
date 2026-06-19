@@ -44,28 +44,30 @@ class DynamicSchedulerService {
     /**
      * 기기 급수 스케줄을 등록합니다.
      * 기존 스케줄이 있으면 취소 후 재등록합니다.
-     * [setting.isActive]가 false이면 스케줄을 등록하지 않습니다.
+     * [setting.isActive]가 false이면 스케줄을 취소합니다.
      *
      * @param deviceId 기기 UUID
      * @param setting  급수 설정 (간격, 지속 시간, 활성화 여부)
      */
     fun register(deviceId: UUID, setting: DeviceSetting) {
-        cancel(deviceId)
         if (!setting.isActive) {
+            cancel(deviceId)
             log.debug("스케줄 비활성화 상태 — 등록 생략. deviceId={}", deviceId)
             return
         }
+        scheduleWatering(deviceId, setting.waterIntervalMin, setting.waterDurationSec)
+    }
 
-        val intervalMin = setting.waterIntervalMin
-        val durationSec = setting.waterDurationSec
-
-        val future = scheduler.scheduleAtFixedRate(
-            buildTask(deviceId, durationSec),
-            Instant.now().plusSeconds(INITIAL_DELAY_SEC),
-            Duration.ofMinutes(intervalMin.toLong()),
-        )
-        tasks[deviceId] = future
-        log.info("급수 스케줄 등록 완료. deviceId={}, interval={}min, duration={}sec", deviceId, intervalMin, durationSec)
+    /**
+     * 급수 간격과 지속 시간으로 스케줄을 직접 등록합니다.
+     * [CropCycleService]에서 작물 재배 사이클 시작 시 사용합니다.
+     *
+     * @param deviceId    기기 UUID
+     * @param intervalMin 급수 간격 (분)
+     * @param durationSec 급수 지속 시간 (초)
+     */
+    fun register(deviceId: UUID, intervalMin: Int, durationSec: Int) {
+        scheduleWatering(deviceId, intervalMin, durationSec)
     }
 
     /**
@@ -96,6 +98,25 @@ class DynamicSchedulerService {
      * @return 활성 스케줄 수
      */
     fun activeCount(): Int = tasks.size
+
+    /**
+     * 급수 스케줄을 실제로 등록하는 내부 메서드.
+     * 기존 스케줄을 취소하고 새 스케줄을 등록합니다.
+     *
+     * @param deviceId    기기 UUID
+     * @param intervalMin 급수 간격 (분)
+     * @param durationSec 급수 지속 시간 (초)
+     */
+    private fun scheduleWatering(deviceId: UUID, intervalMin: Int, durationSec: Int) {
+        cancel(deviceId)
+        val future = scheduler.scheduleAtFixedRate(
+            buildTask(deviceId, durationSec),
+            Instant.now().plusSeconds(INITIAL_DELAY_SEC),
+            Duration.ofMinutes(intervalMin.toLong()),
+        )
+        tasks[deviceId] = future
+        log.info("급수 스케줄 등록 완료. deviceId={}, interval={}min, duration={}sec", deviceId, intervalMin, durationSec)
+    }
 
     /**
      * 급수 명령을 MQTT로 발행하는 Runnable을 생성합니다.

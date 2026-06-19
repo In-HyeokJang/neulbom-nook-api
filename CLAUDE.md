@@ -936,10 +936,14 @@ implementation("org.springframework.boot:spring-boot-starter-data-redis")
 - [x] 스케줄러 시작/중지 API 통합 테스트 8개 확인 (DeviceSettingControllerIntegrationTest)
 - [x] `./gradlew test` 76개 전체 PASS ✅
 
-### Phase 4 Step 3 — 작물 재배 사이클
-- [ ] V14 마이그레이션 (crop_cycles 테이블)
-- [ ] 작물 시작/수확/재등록 API 3개 엔드포인트
-- [ ] nook-web 연동
+### Phase 4 Step 3 — 작물 재배 사이클 ✅ 완료 (2026-06-19)
+- [x] V14 마이그레이션 (crop_cycles 테이블, partial index WHERE harvested_at IS NULL)
+- [x] 작물 시작/수확/이력 API 3개 엔드포인트 (CropCycleController)
+- [x] DynamicSchedulerService 리팩터링 (scheduleWatering private + 오버로드 2개)
+- [x] CropCycleServiceTest 6개 케이스
+- [x] `./gradlew test` 82개 전체 PASS ✅
+- [x] nook-web 연동 (types, api, DeviceSettingsPage — 현재 작물 카드 + 수확 + 재배 이력)
+- [x] `npx tsc --noEmit` 에러 0개 ✅
 
 ### Phase 5 (nook-web 완성)
 - [ ] nook-web PWA manifest.json 및 아이콘 추가

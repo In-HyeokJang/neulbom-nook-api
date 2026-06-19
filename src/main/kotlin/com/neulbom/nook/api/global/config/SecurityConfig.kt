@@ -24,10 +24,18 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 class SecurityConfig(
     private val jwtAuthenticationFilter: JwtAuthenticationFilter,
     private val deviceKeyAuthenticationFilter: DeviceKeyAuthenticationFilter,
-    // [FIX] CORS — 허용 Origin을 환경변수로 분리 (dev: localhost:3000, prod: 실제 도메인)
     @Value("\${cors.allowed-origin:http://localhost:3000}") private val corsAllowedOrigin: String,
+    @Value("\${swagger.enabled:true}") private val swaggerEnabled: Boolean,
 ) {
 
+    /**
+     * Spring Security 필터 체인.
+     * - Swagger UI는 `swagger.enabled` 환경변수로 prod에서 비활성화 가능
+     * - CORS allowedMethods에 PATCH 포함 (수확 API 등 PATCH 엔드포인트 존재)
+     *
+     * @param http HttpSecurity 설정 DSL
+     * @return 구성된 SecurityFilterChain
+     */
     @Bean
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
         http
@@ -35,22 +43,24 @@ class SecurityConfig(
             .csrf { it.disable() }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .exceptionHandling {
-                // 미인증(토큰 없음) → 401 Unauthorized (REST API 표준)
                 it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
             }
             .authorizeHttpRequests { auth ->
-                auth
-                    .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()  // Preflight 허용
-                    // 인증 없이 접근 가능한 엔드포인트만 개별 허용 (logout은 인증 필요)
+                auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/signup").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh").permitAll()
                     .requestMatchers("/actuator/health", "/actuator/info").permitAll()
-                    .requestMatchers(
+
+                // Swagger: prod 환경에서는 swagger.enabled=false 로 비활성화
+                if (swaggerEnabled) {
+                    auth.requestMatchers(
                         "/swagger-ui.html", "/swagger-ui/**",
                         "/v3/api-docs", "/v3/api-docs/**",
                     ).permitAll()
-                    .requestMatchers("/api/v1/sensor/**").hasAnyRole("USER", "DEVICE")
+                }
+
+                auth.requestMatchers("/api/v1/sensor/**").hasAnyRole("USER", "DEVICE")
                     .anyRequest().hasRole("USER")
             }
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter::class.java)
@@ -61,7 +71,7 @@ class SecurityConfig(
     /**
      * CORS 설정.
      * 허용 Origin은 `cors.allowed-origin` 환경변수로 제어합니다.
-     * dev 기본값: http://localhost:3000 (nook-web 개발 서버)
+     * PATCH 메서드 포함 — 작물 수확 API 등에서 사용.
      *
      * @return CorsConfigurationSource
      */
@@ -69,7 +79,7 @@ class SecurityConfig(
     fun corsConfigurationSource(): CorsConfigurationSource {
         val config = CorsConfiguration().apply {
             allowedOrigins = listOf(corsAllowedOrigin)
-            allowedMethods = listOf("GET", "POST", "PUT", "DELETE", "OPTIONS")
+            allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
             allowedHeaders = listOf("*")
             allowCredentials = true
             maxAge = 3600L

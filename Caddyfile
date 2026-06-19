@@ -1,7 +1,27 @@
 {
+	# Let's Encrypt 인증서 발급용 이메일 (실제 이메일로 변경)
 	email admin@neulbom.com
 }
 
-:80 {
+# ──────────────────────────────────────────────────────────
+# 도메인 없이 IP만 있을 때: nip.io 무료 DNS 활용
+#
+# 사용 방법:
+#   1. OCI 인스턴스의 공인 IP 확인 (예: 1.2.3.4)
+#   2. 아래 {$API_DOMAIN} 부분을 .env에서 설정:
+#      API_DOMAIN=1.2.3.4.nip.io
+#   3. Caddy가 Let's Encrypt로 자동 HTTPS 발급
+#
+# nip.io: 무료, 등록 불필요. 1.2.3.4.nip.io → 1.2.3.4 로 DNS 해석.
+# ──────────────────────────────────────────────────────────
+{$API_DOMAIN:localhost} {
 	reverse_proxy nook-api:8080
+
+	# 요청/응답 로깅 (디버그 시 활성화)
+	# log
+
+	# 헬스체크 경로는 인증 없이 통과
+	handle /actuator/health {
+		reverse_proxy nook-api:8080
+	}
 }

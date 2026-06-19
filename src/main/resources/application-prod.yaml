@@ -11,6 +11,7 @@ spring:
     show-sql: false
   flyway:
     enabled: true
+    # prod: db/migration/dev (V99 샘플 데이터) 제외 — 운영 서버에 데모 계정 생성 방지
     locations: classpath:db/migration
     out-of-order: true
 
@@ -46,3 +47,13 @@ rate-limit:
     enabled: true
     capacity: ${RATE_LIMIT_LOGIN_CAPACITY:5}
     refill-minutes: ${RATE_LIMIT_LOGIN_REFILL_MINUTES:15}
+
+# prod: Swagger UI 비활성화 (API 명세 외부 노출 방지)
+swagger:
+  enabled: false
+
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    enabled: false

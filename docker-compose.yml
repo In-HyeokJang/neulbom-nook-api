@@ -28,6 +28,9 @@ services:
     environment:
       EMQX_NAME: nook-emqx
       EMQX_HOST: 127.0.0.1
+      # 대시보드 기본 비밀번호 변경 (최초 기동 시에만 적용됨)
+      # ⚠️ 기존 emqx_data 볼륨이 있으면 효과 없음 — 볼륨 삭제 후 재기동하거나 대시보드에서 직접 변경
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_ADMIN_PASSWORD:?EMQX 관리자 비밀번호를 .env에 설정하세요}
     volumes:
       - emqx_data:/opt/emqx/data
       - emqx_log:/opt/emqx/log
@@ -38,6 +41,9 @@ services:
       retries: 5
 
   nook-api:
+    # 로컬: DOCKER_IMAGE 미설정 → nook-api:latest (docker build -t nook-api:latest . 로 직접 빌드)
+    # EC2:  DOCKER_IMAGE=your-dockerhub-username/nook-api:latest (.env에서 주입)
+    image: ${DOCKER_IMAGE:-nook-api:latest}
     build:
       context: .
       dockerfile: Dockerfile
@@ -49,6 +55,16 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/nook
       DB_USERNAME: nook
       DB_PASSWORD: nook
+      # [FIX] JWT_SECRET 필수 — .env 파일에서 주입 (절대 직접 입력 금지)
+      JWT_SECRET: ${JWT_SECRET}
+      # [FIX] MQTT 환경변수 추가 — emqx 서비스 이름으로 내부 통신
+      MQTT_ENABLED: "true"
+      MQTT_BROKER_URL: tcp://emqx:1883
+      MQTT_CLIENT_ID: nook-api-prod
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      # CORS — 실제 프론트엔드 도메인으로 변경 필요
+      CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-https://nook.neulbom.com}
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,6 +77,10 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      # AWS EC2 공인 IP + nip.io 무료 도메인: 예) 1.2.3.4.nip.io
+      # 도메인 구매 시: api.yourdomain.com 으로 변경
+      API_DOMAIN: "${API_DOMAIN:?EC2 공인 IP 기반 도메인을 .env에 설정하세요 (예: 1.2.3.4.nip.io)}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
       - caddy_data:/data

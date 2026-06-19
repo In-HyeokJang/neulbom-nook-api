@@ -1,0 +1,23 @@
+spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+jwt:
+  secret: test-secret-key-must-be-at-least-256-bits-long-for-hmac-sha256-algorithm
+  access-token-expiry: 3600000
+  refresh-token-expiry: 604800000
+
+# 테스트 환경에서는 MQTT 브로커 없이 실행
+mqtt:
+  enabled: false
+
+# 테스트에서 Rate Limit 비활성화 (로그인 반복 호출 테스트 간섭 방지)
+rate-limit:
+  login:
+    enabled: false

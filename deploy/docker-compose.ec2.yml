@@ -1,0 +1,90 @@
+# =============================================================
+# EC2 서버 전용 docker-compose.yml
+# 경로: ~/nook/docker-compose.yml
+# 이 파일을 EC2 서버의 ~/nook/ 폴더에 docker-compose.yml 이름으로 저장하세요
+#
+# 로컬 개발용은 프로젝트 루트의 docker-compose.yml 사용
+# =============================================================
+
+services:
+  postgres:
+    image: timescale/timescaledb:2.16.1-pg16
+    container_name: nook-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nook
+      POSTGRES_USER: nook
+      POSTGRES_PASSWORD: nook
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nook -d nook"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  emqx:
+    image: emqx/emqx:5.8.6
+    container_name: nook-emqx
+    restart: unless-stopped
+    ports:
+      - "1883:1883"   # MQTT (ESP32 연결용 — EC2 보안그룹에서 ESP32 IP만 허용 권장)
+      - "8883:8883"   # MQTT over TLS
+    environment:
+      EMQX_NAME: nook-emqx
+      EMQX_HOST: 127.0.0.1
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_ADMIN_PASSWORD:?EMQX 관리자 비밀번호를 .env에 설정하세요}
+    volumes:
+      - emqx_data:/opt/emqx/data
+      - emqx_log:/opt/emqx/log
+    healthcheck:
+      test: ["CMD", "/opt/emqx/bin/emqx", "ctl", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  nook-api:
+    # GitHub Actions가 .env의 DOCKER_IMAGE를 자동으로 최신 이미지로 갱신
+    image: ${DOCKER_IMAGE:-ghcr.io/tass/nook-api:latest}
+    container_name: nook-api
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/nook
+      DB_USERNAME: nook
+      DB_PASSWORD: nook
+      JWT_SECRET: ${JWT_SECRET}
+      MQTT_ENABLED: "true"
+      MQTT_BROKER_URL: tcp://emqx:1883
+      MQTT_CLIENT_ID: nook-api-prod
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-https://your-nook-web.vercel.app}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      emqx:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2.9
+    container_name: nook-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"    # Let's Encrypt 인증서 발급 (반드시 열려 있어야 함)
+      - "443:443"  # HTTPS
+    environment:
+      API_DOMAIN: "${API_DOMAIN:?EC2 공인 IP 기반 도메인을 .env에 설정하세요 (예: 1.2.3.4.nip.io)}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - nook-api
+
+volumes:
+  postgres_data:
+  emqx_data:
+  emqx_log:
+  caddy_data:
+  caddy_config:

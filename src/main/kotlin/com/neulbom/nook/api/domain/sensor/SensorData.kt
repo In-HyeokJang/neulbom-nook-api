@@ -33,6 +33,11 @@ class SensorData(
     @Column(precision = 5, scale = 2)
     val humidity: BigDecimal? = null,
 
+    @Column(name = "soil_moisture", precision = 5, scale = 2)
+    val soilMoisture: BigDecimal? = null,
+
+    val light: Int? = null,
+
     @Column(precision = 7, scale = 2)
     val co2: BigDecimal? = null,
 ) {

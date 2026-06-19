@@ -25,10 +25,20 @@ spring-shell.log
 .env
 .env.*
 !.env.example
+deploy/ec2.env
 *.pem
 *.key
 *.p12
 *.jks
+
+# ===== Spring 프로파일 (실제 값 포함 → 커밋 금지) =====
+# application-prod.yaml 은 모두 ${ENV_VAR} 참조만 있어 커밋 허용
+# application-dev.yaml 은 실제 DB 비밀번호·JWT 시크릿 포함 → 커밋 금지
+# 참고: application-dev.yaml.example 을 템플릿으로 사용
+application-local.yml
+application-local.yaml
+application-dev.yml
+application-dev.yaml
 
 # ===== Logs =====
 *.log
@@ -50,6 +60,6 @@ docker-compose.override.yml
 .settings
 .springBeans
 .sts4-cache
-bin/
 !**/src/main/**/bin/
+bin/
 !**/src/test/**/bin/

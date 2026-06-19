@@ -11,7 +11,29 @@ spring:
     show-sql: false
   flyway:
     enabled: true
+    # prod: db/migration/dev (V99 샘플 데이터) 제외 — 운영 서버에 데모 계정 생성 방지
     locations: classpath:db/migration
+    out-of-order: true
+
+jwt:
+  secret: ${JWT_SECRET}
+  # [FIX] CLAUDE.md 스펙: Access 30분
+  access-token-expiry: ${JWT_ACCESS_EXPIRY:1800000}
+  refresh-token-expiry: ${JWT_REFRESH_EXPIRY:604800000}
+
+# [FIX] 프로덕션 MQTT 설정 추가 — 환경변수로 모든 민감값 주입
+mqtt:
+  enabled: ${MQTT_ENABLED:false}
+  broker-url: ${MQTT_BROKER_URL:tcp://localhost:1883}
+  client-id: ${MQTT_CLIENT_ID:nook-api-prod}
+  username: ${MQTT_USERNAME:}
+  password: ${MQTT_PASSWORD:}
+  topic-prefix: ${MQTT_TOPIC_PREFIX:nook}
+  qos: ${MQTT_QOS:1}
+
+# [FIX] CORS 허용 Origin — 실제 프론트엔드 도메인으로 설정 필요
+cors:
+  allowed-origin: ${CORS_ALLOWED_ORIGIN:https://nook.neulbom.com}
 
 server:
   port: ${PORT:8080}
@@ -19,3 +41,19 @@ server:
 logging:
   level:
     com.neulbom.nook: INFO
+
+rate-limit:
+  login:
+    enabled: true
+    capacity: ${RATE_LIMIT_LOGIN_CAPACITY:5}
+    refill-minutes: ${RATE_LIMIT_LOGIN_REFILL_MINUTES:15}
+
+# prod: Swagger UI 비활성화 (API 명세 외부 노출 방지)
+swagger:
+  enabled: false
+
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    enabled: false

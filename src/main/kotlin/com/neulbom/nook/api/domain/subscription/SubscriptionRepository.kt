@@ -5,5 +5,5 @@ import java.util.UUID
 
 interface SubscriptionRepository : JpaRepository<Subscription, UUID> {
     fun findAllByUserId(userId: UUID): List<Subscription>
-    fun findByUserIdAndDeviceId(userId: UUID, deviceId: UUID): Subscription?
+    fun findByUserIdAndStatus(userId: UUID, status: String): Subscription?
 }

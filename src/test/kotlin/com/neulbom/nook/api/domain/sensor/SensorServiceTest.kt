@@ -21,12 +21,13 @@ import java.util.UUID
 
 /**
  * SensorService 단위 테스트.
- * 센서 데이터 저장 및 조회 로직을 검증합니다.
+ * 센서 데이터 저장, 조회, 차트 이력 분기 로직을 검증합니다.
  */
 @ExtendWith(MockitoExtension::class)
 class SensorServiceTest {
 
     @Mock private lateinit var sensorDataRepository: SensorDataRepository
+    @Mock private lateinit var sensorHourlyRepository: SensorHourlyRepository
     @Mock private lateinit var deviceRepository: DeviceRepository
 
     private lateinit var sensorService: SensorService
@@ -36,7 +37,7 @@ class SensorServiceTest {
 
     @BeforeEach
     fun setUp() {
-        sensorService = SensorService(sensorDataRepository, deviceRepository)
+        sensorService = SensorService(sensorDataRepository, sensorHourlyRepository, deviceRepository)
     }
 
     // ── 센서 데이터 저장 ──────────────────────────────────────────────────
@@ -79,7 +80,7 @@ class SensorServiceTest {
         assertEquals(BigDecimal("400"), result?.co2)
     }
 
-    // ── 센서 데이터 조회 ──────────────────────────────────────────────────
+    // ── 센서 데이터 범위 조회 ────────────────────────────────────────────
 
     @Test
     fun `findByDeviceAndTimeRange throws BusinessException when device not found`() {
@@ -106,5 +107,56 @@ class SensorServiceTest {
             sensorService.findByDeviceAndTimeRange(deviceId, anotherUserId, now.minusHours(1), now)
         }
         assertEquals("DEVICE_NOT_FOUND", ex.errorCode)
+    }
+
+    // ── 차트 이력 조회 (getHistory) ──────────────────────────────────────
+
+    @Test
+    fun `getHistory throws BusinessException when device not found`() {
+        // given
+        `when`(deviceRepository.findByIdAndUserId(deviceId, userId)).thenReturn(null)
+        val now = OffsetDateTime.now()
+
+        // when & then
+        val ex = assertThrows(BusinessException::class.java) {
+            sensorService.getHistory(deviceId, userId, now.minusHours(6), now)
+        }
+        assertEquals("DEVICE_NOT_FOUND", ex.errorCode)
+    }
+
+    @Test
+    fun `getHistory returns raw resolution when range is within 24 hours`() {
+        // given
+        val user = User(email = "user@test.com", passwordHash = "hash", nickname = "tester")
+        val device = Device(user = user, name = "기기1", deviceKey = "testkey12345678901234567890abcd")
+        val now = OffsetDateTime.now()
+        val from = now.minusHours(6)
+        `when`(deviceRepository.findByIdAndUserId(deviceId, userId)).thenReturn(device)
+        `when`(sensorDataRepository.findAllByDeviceIdAndTimeBetweenOrderByTimeDesc(deviceId, from, now))
+            .thenReturn(emptyList())
+
+        // when
+        val result = sensorService.getHistory(deviceId, userId, from, now)
+
+        // then
+        assertEquals("raw", result.resolution)
+    }
+
+    @Test
+    fun `getHistory returns hourly resolution when range exceeds 24 hours`() {
+        // given
+        val user = User(email = "user@test.com", passwordHash = "hash", nickname = "tester")
+        val device = Device(user = user, name = "기기1", deviceKey = "testkey12345678901234567890abcd")
+        val now = OffsetDateTime.now()
+        val from = now.minusDays(7)
+        `when`(deviceRepository.findByIdAndUserId(deviceId, userId)).thenReturn(device)
+        `when`(sensorHourlyRepository.findAllByDeviceIdAndBucketBetweenOrderByBucketDesc(deviceId, from, now))
+            .thenReturn(emptyList())
+
+        // when
+        val result = sensorService.getHistory(deviceId, userId, from, now)
+
+        // then
+        assertEquals("hourly", result.resolution)
     }
 }

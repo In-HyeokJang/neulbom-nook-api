@@ -2,11 +2,14 @@ package com.neulbom.nook.api.domain.sensor
 
 import com.neulbom.nook.api.domain.device.DeviceRepository
 import com.neulbom.nook.api.domain.sensor.dto.SensorDataResponse
+import com.neulbom.nook.api.domain.sensor.dto.SensorHistoryPoint
+import com.neulbom.nook.api.domain.sensor.dto.SensorHistoryResponse
 import com.neulbom.nook.api.domain.sensor.dto.SensorPayload
 import com.neulbom.nook.api.global.exception.BusinessException
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -17,8 +20,14 @@ import java.util.UUID
 @Transactional(readOnly = true)
 class SensorService(
     private val sensorDataRepository: SensorDataRepository,
+    private val sensorHourlyRepository: SensorHourlyRepository,
     private val deviceRepository: DeviceRepository,
 ) {
+
+    companion object {
+        /** 이 임계값을 초과하면 raw 대신 시간별 집계 뷰(sensor_data_hourly)를 조회합니다. */
+        private val HOURLY_THRESHOLD: Duration = Duration.ofHours(24)
+    }
 
     /**
      * MQTT로 수신된 센서 데이터를 저장합니다.
@@ -84,5 +93,42 @@ class SensorService(
         return sensorDataRepository
             .findAllByDeviceIdAndTimeBetweenOrderByTimeDesc(deviceId, from, to)
             .map { SensorDataResponse.from(it) }
+    }
+
+    /**
+     * 차트용 센서 이력을 조회합니다.
+     * 조회 범위에 따라 해상도를 자동 선택합니다:
+     * - 24시간 이하: raw 원본 데이터 (sensor_data)
+     * - 24시간 초과: 시간별 집계 평균 (sensor_data_hourly)
+     *
+     * @param deviceId 기기 UUID
+     * @param userId   요청 사용자 ID (소유권 검증용)
+     * @param from     조회 시작 일시
+     * @param to       조회 종료 일시
+     * @return resolution("raw"|"hourly") + 데이터 포인트 목록 (최신순)
+     * @throws BusinessException 기기를 찾을 수 없거나 권한 없는 경우
+     */
+    fun getHistory(
+        deviceId: UUID,
+        userId: UUID,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ): SensorHistoryResponse {
+        deviceRepository.findByIdAndUserId(deviceId, userId)
+            ?: throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
+
+        val useHourly = Duration.between(from, to) > HOURLY_THRESHOLD
+
+        return if (useHourly) {
+            val data = sensorHourlyRepository
+                .findAllByDeviceIdAndBucketBetweenOrderByBucketDesc(deviceId, from, to)
+                .map { SensorHistoryPoint(it.bucket, it.avgTemperature, it.avgHumidity, it.avgSoilMoisture, it.avgLight, it.avgCo2) }
+            SensorHistoryResponse(resolution = "hourly", data = data)
+        } else {
+            val data = sensorDataRepository
+                .findAllByDeviceIdAndTimeBetweenOrderByTimeDesc(deviceId, from, to)
+                .map { SensorHistoryPoint(it.time, it.temperature, it.humidity, it.soilMoisture, it.light, it.co2) }
+            SensorHistoryResponse(resolution = "raw", data = data)
+        }
     }
 }

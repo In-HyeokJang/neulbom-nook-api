@@ -1,6 +1,7 @@
 package com.neulbom.nook.api.domain.sensor
 
 import com.neulbom.nook.api.domain.sensor.dto.SensorDataResponse
+import com.neulbom.nook.api.domain.sensor.dto.SensorHistoryResponse
 import com.neulbom.nook.api.global.response.ApiResponse
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.responses.ApiResponse as SwaggerApiResponse
@@ -67,6 +68,32 @@ class SensorController(private val sensorService: SensorService) {
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: OffsetDateTime,
     ): ApiResponse<List<SensorDataResponse>> =
         ApiResponse.ok(sensorService.findByDeviceAndTimeRange(deviceId, currentUserId(), from, to))
+
+    /**
+     * 차트용 센서 이력을 조회합니다.
+     * 조회 범위가 24h 이내이면 raw 원본을, 초과하면 1시간 집계 평균을 반환합니다.
+     *
+     * @param deviceId 기기 UUID
+     * @param from     조회 시작 일시 (ISO-8601, 예: 2026-06-12T00:00:00+09:00)
+     * @param to       조회 종료 일시 (ISO-8601)
+     * @return resolution("raw"|"hourly") + 데이터 포인트 목록 (최신순)
+     */
+    @Operation(
+        summary = "차트 이력 조회",
+        description = "24h 이내: raw 원본 데이터, 24h 초과: 1시간 집계 평균. nook-web 차트 API 전용.",
+    )
+    @ApiResponses(
+        SwaggerApiResponse(responseCode = "200", description = "조회 성공"),
+        SwaggerApiResponse(responseCode = "401", description = "인증 필요"),
+        SwaggerApiResponse(responseCode = "404", description = "기기 없음 또는 권한 없음 (DEVICE_NOT_FOUND)"),
+    )
+    @GetMapping("/history")
+    fun getSensorHistory(
+        @PathVariable deviceId: UUID,
+        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) from: OffsetDateTime,
+        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: OffsetDateTime,
+    ): ApiResponse<SensorHistoryResponse> =
+        ApiResponse.ok(sensorService.getHistory(deviceId, currentUserId(), from, to))
 
     /** JWT principal에서 현재 로그인 사용자 ID를 추출합니다. */
     private fun currentUserId(): UUID =

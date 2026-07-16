@@ -12,16 +12,24 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mock
 import org.mockito.Mockito.`when`
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
 import org.mockito.junit.jupiter.MockitoExtension
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
+import java.time.OffsetDateTime
+import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
 class AuthServiceTest {
 
     @Mock private lateinit var userRepository: UserRepository
     @Mock private lateinit var refreshTokenRepository: RefreshTokenRepository
+    @Mock private lateinit var passwordResetTokenRepository: PasswordResetTokenRepository
+    @Mock private lateinit var passwordResetSender: PasswordResetSender
 
     private val passwordEncoder = BCryptPasswordEncoder()
     private val jwtProps = JwtProperties(
@@ -34,14 +42,37 @@ class AuthServiceTest {
 
     @BeforeEach
     fun setUp() {
-        authService = AuthService(userRepository, refreshTokenRepository, passwordEncoder, jwtTokenProvider, jwtProps)
+        authService = AuthService(
+            userRepository,
+            refreshTokenRepository,
+            passwordResetTokenRepository,
+            passwordResetSender,
+            passwordEncoder,
+            jwtTokenProvider,
+            jwtProps,
+        )
     }
+
+    /** 필수 필드가 늘어나 테스트마다 반복되므로 헬퍼로 뺀다. */
+    private fun signupRequest(
+        email: String = "user@test.com",
+        password: String = "password1",
+        nickname: String? = null,
+    ) = SignupRequest(
+        email = email,
+        password = password,
+        nickname = nickname,
+        name = "홍길동",
+        phone = "01012345678",
+        agreeTerms = true,
+        agreePrivacy = true,
+    )
 
     @Test
     fun `signup throws BusinessException when email already exists`() {
         `when`(userRepository.existsByEmail("dup@test.com")).thenReturn(true)
         val ex = assertThrows(BusinessException::class.java) {
-            authService.signup(SignupRequest("dup@test.com", "password1"))
+            authService.signup(signupRequest(email = "dup@test.com"))
         }
         assertEquals("EMAIL_DUPLICATE", ex.errorCode)
     }
@@ -72,5 +103,94 @@ class AuthServiceTest {
             authService.refresh("bad-token")
         }
         assertEquals("INVALID_TOKEN", ex.errorCode)
+    }
+
+    // ── 아이디(이메일) 찾기 ──────────────────────────────────────────────
+
+    @Test
+    fun `findEmails masks local part leaving first two characters`() {
+        `when`(userRepository.findAllByNameAndPhoneActive("홍길동", "01012345678"))
+            .thenReturn(listOf(user(email = "demo@nook.com")))
+
+        assertEquals(listOf("de**@nook.com"), authService.findEmailsByNameAndPhone("홍길동", "01012345678"))
+    }
+
+    @Test
+    fun `findEmails masks short local part without leaking length`() {
+        `when`(userRepository.findAllByNameAndPhoneActive("홍길동", "01012345678"))
+            .thenReturn(listOf(user(email = "a@x.com")))
+
+        // 1글자 로컬파트도 최소 2칸으로 채워 원본 길이를 그대로 드러내지 않는다.
+        assertEquals(listOf("a*@x.com"), authService.findEmailsByNameAndPhone("홍길동", "01012345678"))
+    }
+
+    @Test
+    fun `findEmails returns empty list when nobody matches`() {
+        `when`(userRepository.findAllByNameAndPhoneActive("없는사람", "01099999999")).thenReturn(emptyList())
+
+        assertEquals(emptyList<String>(), authService.findEmailsByNameAndPhone("없는사람", "01099999999"))
+    }
+
+    // ── 비밀번호 재설정 ─────────────────────────────────────────────────
+
+    @Test
+    fun `requestPasswordReset stays silent for unknown email (no account enumeration)`() {
+        `when`(userRepository.findByEmailAndIsDeletedFalse("none@test.com")).thenReturn(null)
+
+        // 예외를 던지지 않아야 한다 — 던지면 이 엔드포인트가 가입 여부 조회기가 된다.
+        authService.requestPasswordReset("none@test.com")
+
+        // 토큰도 발급하지 않고 메일도 보내지 않는다.
+        verify(passwordResetTokenRepository, never()).save(any())
+        verify(passwordResetSender, never()).send(anyString(), anyString())
+    }
+
+    @Test
+    fun `resetPassword throws when token is unknown`() {
+        `when`(passwordResetTokenRepository.findByTokenHash(anyString())).thenReturn(null)
+        val ex = assertThrows(BusinessException::class.java) {
+            authService.resetPassword("bogus", "newpassword1")
+        }
+        assertEquals("INVALID_RESET_TOKEN", ex.errorCode)
+    }
+
+    @Test
+    fun `resetPassword throws when token already used`() {
+        val target = user(email = "user@test.com")
+        val used = PasswordResetToken(
+            user = target,
+            tokenHash = "hash",
+            expiresAt = OffsetDateTime.now().plusMinutes(30),
+            usedAt = OffsetDateTime.now(),
+        )
+        `when`(passwordResetTokenRepository.findByTokenHash(anyString())).thenReturn(used)
+
+        val ex = assertThrows(BusinessException::class.java) {
+            authService.resetPassword("whatever", "newpassword1")
+        }
+        assertEquals("INVALID_RESET_TOKEN", ex.errorCode)
+    }
+
+    @Test
+    fun `resetPassword throws when token expired`() {
+        val target = user(email = "user@test.com")
+        val expired = PasswordResetToken(
+            user = target,
+            tokenHash = "hash",
+            expiresAt = OffsetDateTime.now().minusMinutes(1),
+        )
+        `when`(passwordResetTokenRepository.findByTokenHash(anyString())).thenReturn(expired)
+
+        val ex = assertThrows(BusinessException::class.java) {
+            authService.resetPassword("whatever", "newpassword1")
+        }
+        assertEquals("INVALID_RESET_TOKEN", ex.errorCode)
+    }
+
+    /** 테스트용 사용자. id가 필요한 경로가 있어 리플렉션으로 채운다. */
+    private fun user(email: String, id: UUID = UUID.randomUUID()): User {
+        val u = User(email = email, passwordHash = passwordEncoder.encode("password1")!!, nickname = "tester")
+        User::class.java.getDeclaredField("id").apply { isAccessible = true }.set(u, id)
+        return u
     }
 }

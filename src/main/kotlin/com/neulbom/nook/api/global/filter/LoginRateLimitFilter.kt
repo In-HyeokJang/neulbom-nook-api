@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 비활성화: application-test.yaml 에서 false 로 설정
  */
 @Component
-@Order(Int.MIN_VALUE)
+@Order(Int.MIN_VALUE + 1) // TraceIdFilter(HIGHEST_PRECEDENCE) 다음 — 429 응답도 traceId 로그에 포함되도록
 @ConditionalOnProperty(name = ["rate-limit.login.enabled"], havingValue = "true", matchIfMissing = true)
 class LoginRateLimitFilter(
     @Value("\${rate-limit.login.capacity:5}") private val capacity: Int,

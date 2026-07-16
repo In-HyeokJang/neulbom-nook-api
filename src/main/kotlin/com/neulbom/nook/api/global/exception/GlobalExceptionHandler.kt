@@ -14,12 +14,16 @@ class GlobalExceptionHandler {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @ExceptionHandler(BusinessException::class)
-    fun handleBusinessException(e: BusinessException): ResponseEntity<ApiResponse<Nothing>> =
-        ResponseEntity.status(e.status).body(ApiResponse.error(e.errorCode, e.message))
+    fun handleBusinessException(e: BusinessException): ResponseEntity<ApiResponse<Nothing>> {
+        // 비즈니스 예외는 예상 가능한 흐름이므로 WARN — 스택트레이스 없이 코드/상태만 기록해 traceId 로 추적
+        log.warn("비즈니스 예외 [{}] {}: {}", e.errorCode, e.status, e.message)
+        return ResponseEntity.status(e.status).body(ApiResponse.error(e.errorCode, e.message))
+    }
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
     fun handleValidationException(e: MethodArgumentNotValidException): ResponseEntity<ApiResponse<Nothing>> {
         val message = e.bindingResult.fieldErrors.firstOrNull()?.defaultMessage ?: "유효하지 않은 요청입니다."
+        log.debug("검증 실패: {}", message)
         return ResponseEntity.badRequest().body(ApiResponse.error("VALIDATION_ERROR", message))
     }
 

@@ -50,6 +50,13 @@ class SecurityConfig(
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/signup").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh").permitAll()
+                    // 계정 찾기 / 비밀번호 재설정 — 로그인하지 못하는 사용자가 쓰는 기능이므로 인증을 요구할 수 없다.
+                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/find-email").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/password/reset-request").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/password/reset").permitAll()
+                    // 가입 화면 실시간 중복 확인 — 가입 전이라 토큰이 없다.
+                    .requestMatchers(HttpMethod.GET, "/api/v1/auth/check-email").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/v1/auth/check-nickname").permitAll()
                     .requestMatchers("/actuator/health", "/actuator/info").permitAll()
 
                 // Swagger: prod 환경에서는 swagger.enabled=false 로 비활성화

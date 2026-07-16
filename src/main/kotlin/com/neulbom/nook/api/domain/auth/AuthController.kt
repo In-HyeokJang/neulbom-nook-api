@@ -1,6 +1,11 @@
 package com.neulbom.nook.api.domain.auth
 
+import com.neulbom.nook.api.domain.auth.dto.AvailabilityResponse
+import com.neulbom.nook.api.domain.auth.dto.FindEmailRequest
+import com.neulbom.nook.api.domain.auth.dto.FindEmailResponse
 import com.neulbom.nook.api.domain.auth.dto.LoginRequest
+import com.neulbom.nook.api.domain.auth.dto.PasswordResetConfirmRequest
+import com.neulbom.nook.api.domain.auth.dto.PasswordResetRequest
 import com.neulbom.nook.api.domain.auth.dto.RefreshRequest
 import com.neulbom.nook.api.domain.auth.dto.SignupRequest
 import com.neulbom.nook.api.domain.auth.dto.TokenResponse
@@ -88,5 +93,83 @@ class AuthController(private val authService: AuthService) {
     fun logout() {
         val userId = UUID.fromString(SecurityContextHolder.getContext().authentication!!.name)
         authService.logout(userId)
+    }
+
+    /**
+     * 이메일 중복 확인. (회원가입 화면에서 입력 중 실시간 확인)
+     *
+     * @param email 확인할 이메일
+     * @return 사용 가능 여부
+     */
+    @Operation(summary = "이메일 중복 확인", description = "가입 가능한 이메일인지 확인합니다.")
+    @SecurityRequirements
+    @GetMapping("/check-email")
+    fun checkEmail(@RequestParam email: String): ApiResponse<AvailabilityResponse> =
+        ApiResponse.ok(AvailabilityResponse(authService.isEmailAvailable(email)))
+
+    /**
+     * 닉네임 중복 확인. (회원가입 화면에서 입력 중 실시간 확인)
+     *
+     * @param nickname 확인할 닉네임
+     * @return 사용 가능 여부
+     */
+    @Operation(summary = "닉네임 중복 확인", description = "사용 가능한 닉네임인지 확인합니다.")
+    @SecurityRequirements
+    @GetMapping("/check-nickname")
+    fun checkNickname(@RequestParam nickname: String): ApiResponse<AvailabilityResponse> =
+        ApiResponse.ok(AvailabilityResponse(authService.isNicknameAvailable(nickname)))
+
+    /**
+     * 아이디(이메일) 찾기. 이름 + 전화번호로 본인 확인 후 마스킹된 이메일을 반환합니다.
+     *
+     * 일치하는 계정이 없어도 200 + 빈 목록을 반환한다(404가 아님).
+     *
+     * @param request 이름, 전화번호
+     * @return 마스킹된 이메일 목록
+     */
+    @Operation(
+        summary = "아이디(이메일) 찾기",
+        description = "이름과 휴대폰 번호가 일치하는 계정의 이메일을 마스킹해 반환합니다. 없으면 빈 목록.",
+    )
+    @SecurityRequirements
+    @PostMapping("/find-email")
+    fun findEmail(@Valid @RequestBody request: FindEmailRequest): ApiResponse<FindEmailResponse> =
+        ApiResponse.ok(
+            FindEmailResponse(authService.findEmailsByNameAndPhone(request.name, request.phone)),
+        )
+
+    /**
+     * 비밀번호 재설정 요청. 가입된 이메일이면 재설정 링크를 발송합니다.
+     *
+     * 계정 존재 여부를 노출하지 않기 위해 미가입 이메일이어도 동일하게 204를 반환한다.
+     *
+     * @param request 이메일
+     */
+    @Operation(
+        summary = "비밀번호 재설정 요청",
+        description = "재설정 링크를 발송합니다. 계정 존재 여부를 노출하지 않기 위해 미가입 이메일도 동일하게 성공 응답합니다.",
+    )
+    @SecurityRequirements
+    @PostMapping("/password/reset-request")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun requestPasswordReset(@Valid @RequestBody request: PasswordResetRequest) {
+        authService.requestPasswordReset(request.email)
+    }
+
+    /**
+     * 비밀번호 재설정 수행. 토큰 검증 후 새 비밀번호로 교체합니다.
+     *
+     * @param request 토큰, 새 비밀번호
+     */
+    @Operation(summary = "비밀번호 재설정", description = "재설정 토큰을 검증하고 새 비밀번호로 변경합니다. 기존 로그인 세션은 모두 만료됩니다.")
+    @ApiResponses(
+        SwaggerApiResponse(responseCode = "204", description = "재설정 성공"),
+        SwaggerApiResponse(responseCode = "400", description = "토큰이 유효하지 않거나 만료됨 (INVALID_RESET_TOKEN)"),
+    )
+    @SecurityRequirements
+    @PostMapping("/password/reset")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun resetPassword(@Valid @RequestBody request: PasswordResetConfirmRequest) {
+        authService.resetPassword(request.token, request.newPassword)
     }
 }

@@ -12,6 +12,7 @@ import org.springframework.http.MediaType
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
 import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder
@@ -41,7 +42,7 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
         val result = mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"test@nook.com","password":"password1"}"""),
+                .content(signupJson(email = "test@nook.com")),
         )
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.success").value(true))
@@ -59,7 +60,7 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
         mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"test@nook.com","password":"password1"}"""),
+                .content(signupJson(email = "test@nook.com")),
         )
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.success").value(false))
@@ -109,9 +110,87 @@ class AuthControllerIntegrationTest : AbstractIntegrationTest() {
         mockMvc.perform(
             post("/api/v1/auth/signup")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"email":"short@nook.com","password":"123"}"""),
+                .content(signupJson(email = "short@nook.com", password = "123")),
         )
             .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    @Order(8)
+    fun `signup with korean email returns 400`() {
+        mockMvc.perform(
+            post("/api/v1/auth/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(signupJson(email = "한글@nook.com")),
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    @Order(9)
+    fun `signup without required consent returns 400`() {
+        mockMvc.perform(
+            post("/api/v1/auth/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(signupJson(email = "noconsent@nook.com", agreeTerms = false)),
+        )
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
+    @Order(10)
+    fun `check-email reports availability without auth`() {
+        mockMvc.perform(get("/api/v1/auth/check-email").param("email", "test@nook.com"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.available").value(false))
+
+        mockMvc.perform(get("/api/v1/auth/check-email").param("email", "brandnew@nook.com"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.available").value(true))
+    }
+
+    @Test
+    @Order(11)
+    fun `find-email returns masked address for matching name and phone`() {
+        mockMvc.perform(
+            post("/api/v1/auth/find-email")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"name":"홍길동","phone":"01012345678"}"""),
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.emails[0]").value("te**@nook.com"))
+    }
+
+    @Test
+    @Order(12)
+    fun `password reset-request returns 204 even for unknown email`() {
+        // 계정 존재 여부를 노출하지 않아야 하므로 미가입 이메일도 동일하게 성공한다.
+        mockMvc.perform(
+            post("/api/v1/auth/password/reset-request")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"email":"nobody@nook.com"}"""),
+        )
+            .andExpect(status().isNoContent)
+    }
+
+    /**
+     * 회원가입 요청 JSON 헬퍼. 필수 필드가 늘어나 테스트마다 반복되므로 한 곳에서 만든다.
+     */
+    private fun signupJson(
+        email: String,
+        password: String = "password1",
+        nickname: String? = null,
+        name: String = "홍길동",
+        phone: String = "01012345678",
+        agreeTerms: Boolean = true,
+        agreePrivacy: Boolean = true,
+    ): String {
+        val nicknameField = nickname?.let { """"nickname":"$it",""" } ?: ""
+        return """
+            {"email":"$email","password":"$password",$nicknameField
+             "name":"$name","phone":"$phone",
+             "agreeTerms":$agreeTerms,"agreePrivacy":$agreePrivacy,"agreeMarketing":false}
+        """.trimIndent()
     }
 
     @Test

@@ -133,6 +133,9 @@ class AuthService(
         if (!passwordEncoder.matches(request.password, user.passwordHash)) {
             throw BusinessException("INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다.", HttpStatus.UNAUTHORIZED)
         }
+        if (!user.isActive) {
+            throw BusinessException("ACCOUNT_SUSPENDED", "정지된 계정입니다. 관리자에게 문의하세요.", HttpStatus.FORBIDDEN)
+        }
         return issueTokens(user)
     }
 

@@ -1,0 +1,138 @@
+package com.neulbom.nook.api.domain.device
+
+import com.neulbom.nook.api.domain.device.dto.AdminProvisioningResponse
+import com.neulbom.nook.api.domain.device.dto.DeviceResponse
+import com.neulbom.nook.api.domain.user.UserRepository
+import com.neulbom.nook.api.global.exception.BusinessException
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.security.SecureRandom
+import java.time.OffsetDateTime
+import java.util.UUID
+
+/**
+ * 기기 프로비저닝(사전 발급) 및 claim(소유 연결)을 담당하는 서비스.
+ *
+ * - 관리자: (device_key, claim_code) 쌍을 배치로 사전 발급한다.
+ * - 사용자: claim_code로 기기를 자기 계정에 연결하면 Device가 생성된다.
+ *
+ * DeviceService를 건드리지 않기 위해 프로비저닝 로직을 분리했다.
+ */
+@Service
+@Transactional(readOnly = true)
+class ProvisioningService(
+    private val provisioningRepository: DeviceProvisioningRepository,
+    private val deviceRepository: DeviceRepository,
+    private val userRepository: UserRepository,
+) {
+
+    companion object {
+        /** claim 시 이름 미입력 기본값. 사용자는 이후 화면에서 바꾼다. */
+        private const val DEFAULT_DEVICE_NAME = "새 화분"
+
+        /** claim code 길이(문자 수). */
+        private const val CLAIM_CODE_LENGTH = 8
+
+        /** claim code 알파벳 — 혼동 문자(0/O, 1/I/L) 제외. */
+        private const val CLAIM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    }
+
+    private val secureRandom = SecureRandom()
+
+    /**
+     * 관리자가 기기 정체성을 배치로 사전 발급합니다.
+     * 각 항목마다 고유한 device_key와 claim_code를 생성해 저장합니다.
+     *
+     * @param count      생성할 기기 수
+     * @param batchLabel 배치 식별 라벨(선택)
+     * @return 발급된 (device_key, claim_code) 목록 — 이 응답에서만 전체 노출
+     */
+    @Transactional
+    fun createBatch(count: Int, batchLabel: String?): List<AdminProvisioningResponse> =
+        (1..count).map {
+            val saved = provisioningRepository.save(
+                DeviceProvisioning(
+                    deviceKey = generateUniqueDeviceKey(),
+                    claimCode = generateUniqueClaimCode(),
+                    batchLabel = batchLabel,
+                ),
+            )
+            AdminProvisioningResponse(
+                provisioningId = saved.id!!,
+                deviceKey = saved.deviceKey,
+                claimCode = formatClaimCode(saved.claimCode),
+            )
+        }
+
+    /**
+     * 사용자가 claim_code로 기기를 자기 계정에 연결합니다.
+     * 성공 시 Device를 생성하고 프로비저닝 레코드를 claimed 처리합니다.
+     *
+     * @param userId  현재 로그인 사용자 ID
+     * @param rawCode 입력된 claim code(하이픈·대소문자 무관)
+     * @param name    기기 이름(선택, 미입력 시 기본값)
+     * @return 연결된 기기 정보 (device_key는 마스킹 — 사용자에게 raw 노출 금지)
+     * @throws BusinessException 코드 없음(404) / 이미 사용됨(409) / 사용자 없음(404)
+     */
+    @Transactional
+    fun claim(userId: UUID, rawCode: String, name: String?): DeviceResponse {
+        val code = normalizeClaimCode(rawCode)
+        val provisioning = provisioningRepository.findByClaimCode(code)
+            ?: throw BusinessException("CLAIM_CODE_NOT_FOUND", "등록 코드를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
+        if (provisioning.isClaimed) {
+            throw BusinessException("CLAIM_CODE_ALREADY_USED", "이미 등록에 사용된 코드입니다.", HttpStatus.CONFLICT)
+        }
+        val user = userRepository.findById(userId).orElseThrow {
+            BusinessException("USER_NOT_FOUND", "사용자를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
+        }
+
+        val device = deviceRepository.save(
+            Device(
+                user = user,
+                name = name?.takeIf { it.isNotBlank() } ?: DEFAULT_DEVICE_NAME,
+                deviceKey = provisioning.deviceKey,
+            ),
+        )
+        provisioning.claimedAt = OffsetDateTime.now()
+        provisioning.claimedDeviceId = device.id
+
+        // 사용자에게 raw device_key를 노출하지 않는다(프로비저닝 모델의 핵심).
+        return DeviceResponse.from(device, maskKey = true)
+    }
+
+    /**
+     * 중복되지 않는 device_key를 생성합니다(UUID 32자리 hex).
+     * 프로비저닝 테이블과 활성 기기 양쪽에서 고유해야 합니다.
+     */
+    private fun generateUniqueDeviceKey(): String {
+        var key: String
+        do {
+            key = UUID.randomUUID().toString().replace("-", "")
+        } while (provisioningRepository.existsByDeviceKey(key) || deviceRepository.existsByDeviceKeyAndIsActiveTrue(key))
+        return key
+    }
+
+    /** 중복되지 않는 claim code를 생성합니다. */
+    private fun generateUniqueClaimCode(): String {
+        var code: String
+        do {
+            code = randomClaimCode()
+        } while (provisioningRepository.existsByClaimCode(code))
+        return code
+    }
+
+    /** 혼동 문자를 제외한 알파벳에서 CLAIM_CODE_LENGTH 길이의 코드를 생성합니다(SecureRandom). */
+    private fun randomClaimCode(): String =
+        buildString {
+            repeat(CLAIM_CODE_LENGTH) { append(CLAIM_ALPHABET[secureRandom.nextInt(CLAIM_ALPHABET.length)]) }
+        }
+
+    /** 입력 정규화: 대문자로 올리고 영숫자만 남긴다(하이픈·공백 제거). */
+    private fun normalizeClaimCode(raw: String): String =
+        raw.uppercase().filter { it.isLetterOrDigit() }
+
+    /** 표시용 4-4 하이픈 포맷(예: ABCD-2345). */
+    private fun formatClaimCode(code: String): String =
+        if (code.length == CLAIM_CODE_LENGTH) "${code.take(4)}-${code.takeLast(4)}" else code
+}

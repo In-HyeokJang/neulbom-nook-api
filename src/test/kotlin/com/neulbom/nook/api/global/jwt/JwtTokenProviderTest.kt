@@ -30,6 +30,25 @@ class JwtTokenProviderTest {
     }
 
     @Test
+    fun `access token should carry the given role claim`() {
+        val token = provider.createAccessToken(UUID.randomUUID(), "ADMIN")
+        assertEquals("ADMIN", provider.getRole(token))
+    }
+
+    @Test
+    fun `access token defaults to USER role when role is omitted`() {
+        val token = provider.createAccessToken(UUID.randomUUID())
+        assertEquals("USER", provider.getRole(token))
+    }
+
+    @Test
+    fun `getRole falls back to USER when the claim is absent`() {
+        // Refresh 토큰은 role claim을 담지 않는다 → 폴백 확인
+        val token = provider.createRefreshToken(UUID.randomUUID())
+        assertEquals("USER", provider.getRole(token))
+    }
+
+    @Test
     fun `token signed with different key should fail validation`() {
         val other = JwtTokenProvider(
             JwtProperties(

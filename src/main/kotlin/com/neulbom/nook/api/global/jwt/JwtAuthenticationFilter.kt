@@ -22,10 +22,12 @@ class JwtAuthenticationFilter(
         val token = extractToken(request)
         if (token != null && jwtTokenProvider.validate(token)) {
             val userId = jwtTokenProvider.getUserId(token)
+            // 토큰의 role claim으로 권한을 부여한다. claim이 없으면 getRole이 USER로 폴백한다.
+            val role = jwtTokenProvider.getRole(token)
             val auth = UsernamePasswordAuthenticationToken(
                 userId.toString(),
                 null,
-                listOf(SimpleGrantedAuthority("ROLE_USER")),
+                listOf(SimpleGrantedAuthority("ROLE_$role")),
             )
             SecurityContextHolder.getContext().authentication = auth
         }

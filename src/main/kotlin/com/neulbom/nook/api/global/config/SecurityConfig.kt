@@ -67,7 +67,9 @@ class SecurityConfig(
                     ).permitAll()
                 }
 
-                auth.requestMatchers("/api/v1/sensor/**").hasAnyRole("USER", "DEVICE")
+                // 관리자 전용 — 기기 사전 발급(프로비저닝). anyRequest(USER)보다 먼저 매칭돼야 한다.
+                auth.requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                    .requestMatchers("/api/v1/sensor/**").hasAnyRole("USER", "DEVICE")
                     .anyRequest().hasRole("USER")
             }
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter::class.java)

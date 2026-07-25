@@ -243,7 +243,7 @@ class AuthService(
      */
     private fun issueTokens(user: User): TokenResponse {
         val userId = user.id!!
-        val accessToken = jwtTokenProvider.createAccessToken(userId)
+        val accessToken = jwtTokenProvider.createAccessToken(userId, user.role)
         val refreshTokenValue = jwtTokenProvider.createRefreshToken(userId)
         refreshTokenRepository.save(
             RefreshToken(

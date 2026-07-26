@@ -67,6 +67,13 @@ class UserService(
     @Transactional
     fun withdraw(userId: UUID) {
         val user = findActiveUser(userId)
+        if (user.role == "ADMIN") {
+            throw BusinessException(
+                "ADMIN_CANNOT_WITHDRAW",
+                "관리자 계정은 스스로 탈퇴할 수 없습니다. 다른 관리자에게 문의하세요.",
+                HttpStatus.CONFLICT,
+            )
+        }
         deviceService.deactivateAllByUserId(userId)
         refreshTokenRepository.deleteAllByUserId(userId)
         user.isDeleted = true

@@ -35,6 +35,7 @@ class AdminUserService(
 
     @Transactional
     fun changeRole(actorId: UUID, targetId: UUID, newRole: String, ip: String?): AdminUserResponse {
+        forbidSelfAction(actorId, targetId)
         val actor = loadUser(actorId)
         val target = loadUser(targetId)
         val before = target.role
@@ -49,6 +50,7 @@ class AdminUserService(
 
     @Transactional
     fun setActive(actorId: UUID, targetId: UUID, active: Boolean, ip: String?): AdminUserResponse {
+        if (!active) forbidSelfAction(actorId, targetId)
         val actor = loadUser(actorId)
         val target = loadUser(targetId)
         target.isActive = active
@@ -67,6 +69,7 @@ class AdminUserService(
 
     @Transactional
     fun softDelete(actorId: UUID, targetId: UUID, ip: String?) {
+        forbidSelfAction(actorId, targetId)
         val actor = loadUser(actorId)
         val target = loadUser(targetId)
         deviceService.deactivateAllByUserId(targetId)
@@ -98,5 +101,16 @@ class AdminUserService(
     private fun generateTempPassword(): String {
         val chars = ('A'..'Z') + ('a'..'z') + ('0'..'9')
         return (1..12).map { chars[secureRandom.nextInt(chars.size)] }.joinToString("")
+    }
+
+    /** 관리자가 자기 자신에게 위험한 조치(강등/정지/삭제)를 하는 것을 막는다. */
+    private fun forbidSelfAction(actorId: UUID, targetId: UUID) {
+        if (actorId == targetId) {
+            throw BusinessException(
+                "SELF_FORBIDDEN",
+                "본인 계정에는 이 작업을 할 수 없습니다.",
+                HttpStatus.CONFLICT,
+            )
+        }
     }
 }

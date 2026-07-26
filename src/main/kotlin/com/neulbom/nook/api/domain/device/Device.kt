@@ -9,7 +9,7 @@ import java.util.UUID
 /**
  * ESP32 기기 엔티티.
  *
- * @property user       소유 사용자
+ * @property user       소유 사용자 (미claim 기기는 null)
  * @property name       사용자 지정 기기명
  * @property deviceKey  ESP32 인증용 고유 키 (X-Device-Key 헤더)
  * @property status     MQTT 연결 상태 (ONLINE / OFFLINE)
@@ -20,8 +20,8 @@ import java.util.UUID
 @Table(name = "devices")
 class Device(
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", nullable = false)
-    val user: User,
+    @JoinColumn(name = "user_id", nullable = true)
+    var user: User?,
 
     @Column(nullable = false)
     var name: String,

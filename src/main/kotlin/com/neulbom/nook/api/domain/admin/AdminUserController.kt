@@ -1,0 +1,32 @@
+package com.neulbom.nook.api.domain.admin
+
+import com.neulbom.nook.api.domain.admin.dto.AdminUserResponse
+import com.neulbom.nook.api.global.response.ApiResponse
+import io.swagger.v3.oas.annotations.tags.Tag
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
+import org.springframework.data.web.PageableDefault
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
+
+/** 관리자 사용자 관리 컨트롤러. ADMIN 전용(SecurityConfig가 /admin 하위 경로를 게이트). */
+@Tag(name = "Admin User", description = "관리자 사용자 관리")
+@RestController
+@RequestMapping("/api/v1/admin/users")
+class AdminUserController(private val adminUserService: AdminUserService) {
+
+    @GetMapping
+    fun list(
+        @RequestParam(required = false) query: String?,
+        @PageableDefault(size = 20) pageable: Pageable,
+    ): ApiResponse<Page<AdminUserResponse>> =
+        ApiResponse.ok(adminUserService.list(query, pageable))
+
+    @GetMapping("/{id}")
+    fun get(@PathVariable id: UUID): ApiResponse<AdminUserResponse> =
+        ApiResponse.ok(adminUserService.get(id))
+}

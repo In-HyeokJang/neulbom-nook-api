@@ -1,0 +1,29 @@
+package com.neulbom.nook.api.domain.admin
+
+import com.neulbom.nook.api.domain.admin.dto.AdminUserResponse
+import com.neulbom.nook.api.domain.user.UserRepository
+import com.neulbom.nook.api.global.exception.BusinessException
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.util.UUID
+
+/** 관리자 사용자 관리 서비스. 변경 작업(Task 4~6)은 감사 로그를 남긴다. */
+@Service
+@Transactional(readOnly = true)
+class AdminUserService(
+    private val userRepository: UserRepository,
+) {
+    fun list(q: String?, pageable: Pageable): Page<AdminUserResponse> =
+        userRepository.searchForAdmin(q, pageable).map(AdminUserResponse::from)
+
+    fun get(id: UUID): AdminUserResponse =
+        AdminUserResponse.from(loadUser(id))
+
+    /** 소프트삭제 포함 조회(관리자는 삭제된 계정도 상세를 볼 수 있어야 한다). */
+    internal fun loadUser(id: UUID) =
+        userRepository.findById(id)
+            .orElseThrow { BusinessException("USER_NOT_FOUND", "사용자를 찾을 수 없습니다.", HttpStatus.NOT_FOUND) }
+}

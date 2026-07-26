@@ -155,6 +155,9 @@ class AuthService(
             throw BusinessException("TOKEN_EXPIRED", "토큰이 만료되었습니다.", HttpStatus.UNAUTHORIZED)
         }
         refreshTokenRepository.delete(stored)
+        if (!stored.user.isActive) {
+            throw BusinessException("ACCOUNT_SUSPENDED", "정지된 계정입니다. 관리자에게 문의하세요.", HttpStatus.FORBIDDEN)
+        }
         return issueTokens(stored.user)
     }
 

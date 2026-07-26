@@ -7,6 +7,8 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy
+import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
@@ -100,5 +102,15 @@ class SecurityConfig(
 
     @Bean
     fun passwordEncoder(): PasswordEncoder = BCryptPasswordEncoder()
+
+    /**
+     * 권한 상속. ADMIN은 USER의 모든 권한을 갖는다.
+     * 이게 없으면 role=ADMIN 계정이 ROLE_USER를 못 가져 일반 API(anyRequest().hasRole("USER"))에 403이 나고,
+     * 로그인 직후 GET /users/me가 막혀 로그인 자체가 실패한다.
+     * ROLE_DEVICE(기기 인증 전용)는 상속 사슬에서 제외한다.
+     */
+    @Bean
+    fun roleHierarchy(): RoleHierarchy =
+        RoleHierarchyImpl.fromHierarchy("ROLE_ADMIN > ROLE_USER")
 }
 

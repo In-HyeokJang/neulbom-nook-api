@@ -125,13 +125,16 @@ class AuthService(
      *
      * @param request 이메일, 비밀번호
      * @return Access/Refresh 토큰 쌍
-     * @throws BusinessException 자격증명 불일치 또는 삭제된 계정
+     * @throws BusinessException 자격증명 불일치, 삭제된 계정, 또는 정지된 계정(ACCOUNT_SUSPENDED)
      */
     fun login(request: LoginRequest): TokenResponse {
         val user = userRepository.findByEmailAndIsDeletedFalse(request.email)
             ?: throw BusinessException("INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다.", HttpStatus.UNAUTHORIZED)
         if (!passwordEncoder.matches(request.password, user.passwordHash)) {
             throw BusinessException("INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다.", HttpStatus.UNAUTHORIZED)
+        }
+        if (!user.isActive) {
+            throw BusinessException("ACCOUNT_SUSPENDED", "정지된 계정입니다. 관리자에게 문의하세요.", HttpStatus.FORBIDDEN)
         }
         return issueTokens(user)
     }

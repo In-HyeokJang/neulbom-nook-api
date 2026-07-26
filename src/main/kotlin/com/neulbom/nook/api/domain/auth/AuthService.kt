@@ -18,6 +18,7 @@ import java.security.SecureRandom
 import java.time.OffsetDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Base64
+import java.util.UUID
 
 /**
  * 회원가입, 로그인, 토큰 갱신, 로그아웃, 계정 찾기/비밀번호 재설정을 담당하는 인증 서비스.
@@ -226,6 +227,17 @@ class AuthService(
         // 비밀번호 변경 = 기존 세션 전부 무효화
         refreshTokenRepository.deleteAllByUserId(user.id!!)
         log.info("비밀번호 재설정 완료 — userId={}", user.id)
+    }
+
+    /**
+     * 현재 사용자의 비밀번호가 맞는지 확인한다(민감작업 재인증용).
+     * @return 일치하면 true.
+     */
+    @Transactional(readOnly = true)
+    fun verifyPassword(userId: UUID, rawPassword: String): Boolean {
+        val user = userRepository.findById(userId)
+            .orElseThrow { BusinessException("USER_NOT_FOUND", "사용자를 찾을 수 없습니다.", HttpStatus.NOT_FOUND) }
+        return passwordEncoder.matches(rawPassword, user.passwordHash)
     }
 
     /** 추측 불가능한 재설정 토큰 생성 (256비트 난수, URL-safe). */

@@ -11,4 +11,6 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, UUID> {
     @Modifying
     @Query("DELETE FROM RefreshToken r WHERE r.user.id = :userId")
     fun deleteAllByUserId(userId: UUID)
+
+    fun findAllByUserId(userId: UUID): List<RefreshToken>
 }

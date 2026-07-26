@@ -41,6 +41,14 @@ class AdminUserController(private val adminUserService: AdminUserService) {
     ): ApiResponse<AdminUserResponse> =
         ApiResponse.ok(adminUserService.changeRole(currentAdminId(), id, request.role, httpRequest.remoteAddr))
 
+    @PatchMapping("/{id}/status")
+    fun setStatus(
+        @PathVariable id: UUID,
+        @RequestBody request: com.neulbom.nook.api.domain.admin.dto.StatusChangeRequest,
+        httpRequest: jakarta.servlet.http.HttpServletRequest,
+    ): ApiResponse<AdminUserResponse> =
+        ApiResponse.ok(adminUserService.setActive(currentAdminId(), id, request.active, httpRequest.remoteAddr))
+
     private fun currentAdminId(): UUID =
         UUID.fromString(org.springframework.security.core.context.SecurityContextHolder.getContext().authentication!!.name)
 }

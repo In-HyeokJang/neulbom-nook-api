@@ -16,6 +16,7 @@ import java.util.UUID
 class AdminUserService(
     private val userRepository: UserRepository,
     private val adminAuditService: com.neulbom.nook.api.domain.admin.AdminAuditService,
+    private val refreshTokenRepository: com.neulbom.nook.api.domain.auth.RefreshTokenRepository,
 ) {
     fun list(q: String?, pageable: Pageable): Page<AdminUserResponse> =
         userRepository.searchForAdmin(q, pageable).map(AdminUserResponse::from)
@@ -38,6 +39,24 @@ class AdminUserService(
             adminId = actorId, adminEmail = actor.email,
             action = AuditAction.USER_ROLE_CHANGE, targetType = "USER", targetId = targetId,
             detail = """{"before":"$before","after":"$newRole"}""", ip = ip,
+        )
+        return AdminUserResponse.from(target)
+    }
+
+    @Transactional
+    fun setActive(actorId: UUID, targetId: UUID, active: Boolean, ip: String?): AdminUserResponse {
+        val actor = loadUser(actorId)
+        val target = loadUser(targetId)
+        target.isActive = active
+        if (!active) {
+            // 정지 즉시 기존 세션 무효화 — 안 그러면 살아있는 refresh로 무한 연장 가능.
+            refreshTokenRepository.deleteAllByUserId(targetId)
+        }
+        adminAuditService.record(
+            adminId = actorId, adminEmail = actor.email,
+            action = if (active) AuditAction.USER_ACTIVATE else AuditAction.USER_SUSPEND,
+            targetType = "USER", targetId = targetId,
+            detail = """{"active":$active}""", ip = ip,
         )
         return AdminUserResponse.from(target)
     }

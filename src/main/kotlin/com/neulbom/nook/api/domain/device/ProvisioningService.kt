@@ -51,15 +51,21 @@ class ProvisioningService(
     @Transactional
     fun createBatch(count: Int, batchLabel: String?): List<AdminProvisioningResponse> =
         (1..count).map {
+            val deviceKey = generateUniqueDeviceKey()
+            // 제조 시점에 신원(device.id) 확정 — 주인 없는(user=null) Device를 먼저 만든다.
+            val device = deviceRepository.save(
+                Device(user = null, name = DEFAULT_DEVICE_NAME, deviceKey = deviceKey),
+            )
             val saved = provisioningRepository.save(
                 DeviceProvisioning(
-                    deviceKey = generateUniqueDeviceKey(),
+                    deviceKey = deviceKey,
                     claimCode = generateUniqueClaimCode(),
                     batchLabel = batchLabel,
                 ),
             )
             AdminProvisioningResponse(
                 provisioningId = saved.id!!,
+                deviceId = device.id!!,
                 deviceKey = saved.deviceKey,
                 claimCode = formatClaimCode(saved.claimCode),
             )

@@ -17,6 +17,8 @@ class AdminUserService(
     private val userRepository: UserRepository,
     private val adminAuditService: com.neulbom.nook.api.domain.admin.AdminAuditService,
     private val refreshTokenRepository: com.neulbom.nook.api.domain.auth.RefreshTokenRepository,
+    private val deviceService: com.neulbom.nook.api.domain.device.DeviceService,
+    private val passwordEncoder: org.springframework.security.crypto.password.PasswordEncoder,
 ) {
     fun list(q: String?, pageable: Pageable): Page<AdminUserResponse> =
         userRepository.searchForAdmin(q, pageable).map(AdminUserResponse::from)
@@ -59,5 +61,40 @@ class AdminUserService(
             detail = """{"active":$active}""", ip = ip,
         )
         return AdminUserResponse.from(target)
+    }
+
+    @Transactional
+    fun softDelete(actorId: UUID, targetId: UUID, ip: String?) {
+        val actor = loadUser(actorId)
+        val target = loadUser(targetId)
+        deviceService.deactivateAllByUserId(targetId)
+        refreshTokenRepository.deleteAllByUserId(targetId)
+        target.isDeleted = true
+        adminAuditService.record(
+            adminId = actorId, adminEmail = actor.email,
+            action = AuditAction.USER_DELETE, targetType = "USER", targetId = targetId,
+            detail = """{"email":"${target.email}"}""", ip = ip,
+        )
+    }
+
+    @Transactional
+    fun resetPassword(actorId: UUID, targetId: UUID, ip: String?): String {
+        val actor = loadUser(actorId)
+        val target = loadUser(targetId)
+        val temp = generateTempPassword()
+        target.passwordHash = passwordEncoder.encode(temp)!!
+        refreshTokenRepository.deleteAllByUserId(targetId) // 기존 세션 무효화
+        adminAuditService.record(
+            adminId = actorId, adminEmail = actor.email,
+            action = AuditAction.USER_PASSWORD_RESET, targetType = "USER", targetId = targetId,
+            detail = null, ip = ip, // 임시 비번은 로그에 남기지 않는다.
+        )
+        return temp
+    }
+
+    /** 관리자용 임시 비밀번호(12자, 영숫자). */
+    private fun generateTempPassword(): String {
+        val chars = ('A'..'Z') + ('a'..'z') + ('0'..'9')
+        return (1..12).map { chars.random() }.joinToString("")
     }
 }

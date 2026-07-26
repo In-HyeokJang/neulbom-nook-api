@@ -15,6 +15,7 @@ import java.util.UUID
 @Transactional(readOnly = true)
 class AdminUserService(
     private val userRepository: UserRepository,
+    private val adminAuditService: com.neulbom.nook.api.domain.admin.AdminAuditService,
 ) {
     fun list(q: String?, pageable: Pageable): Page<AdminUserResponse> =
         userRepository.searchForAdmin(q, pageable).map(AdminUserResponse::from)
@@ -26,4 +27,18 @@ class AdminUserService(
     internal fun loadUser(id: UUID) =
         userRepository.findById(id)
             .orElseThrow { BusinessException("USER_NOT_FOUND", "사용자를 찾을 수 없습니다.", HttpStatus.NOT_FOUND) }
+
+    @Transactional
+    fun changeRole(actorId: UUID, targetId: UUID, newRole: String, ip: String?): AdminUserResponse {
+        val actor = loadUser(actorId)
+        val target = loadUser(targetId)
+        val before = target.role
+        target.role = newRole
+        adminAuditService.record(
+            adminId = actorId, adminEmail = actor.email,
+            action = AuditAction.USER_ROLE_CHANGE, targetType = "USER", targetId = targetId,
+            detail = """{"before":"$before","after":"$newRole"}""", ip = ip,
+        )
+        return AdminUserResponse.from(target)
+    }
 }

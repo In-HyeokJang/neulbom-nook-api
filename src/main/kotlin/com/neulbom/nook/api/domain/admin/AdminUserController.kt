@@ -3,11 +3,14 @@ package com.neulbom.nook.api.domain.admin
 import com.neulbom.nook.api.domain.admin.dto.AdminUserResponse
 import com.neulbom.nook.api.global.response.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.Valid
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.web.PageableDefault
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -29,4 +32,15 @@ class AdminUserController(private val adminUserService: AdminUserService) {
     @GetMapping("/{id}")
     fun get(@PathVariable id: UUID): ApiResponse<AdminUserResponse> =
         ApiResponse.ok(adminUserService.get(id))
+
+    @PatchMapping("/{id}/role")
+    fun changeRole(
+        @PathVariable id: UUID,
+        @Valid @RequestBody request: com.neulbom.nook.api.domain.admin.dto.RoleChangeRequest,
+        httpRequest: jakarta.servlet.http.HttpServletRequest,
+    ): ApiResponse<AdminUserResponse> =
+        ApiResponse.ok(adminUserService.changeRole(currentAdminId(), id, request.role, httpRequest.remoteAddr))
+
+    private fun currentAdminId(): UUID =
+        UUID.fromString(org.springframework.security.core.context.SecurityContextHolder.getContext().authentication!!.name)
 }

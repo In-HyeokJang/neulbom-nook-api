@@ -1,5 +1,7 @@
 package com.neulbom.nook.api.domain.user
 
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -30,4 +32,17 @@ interface UserRepository : JpaRepository<User, UUID> {
      */
     @Query("SELECT u FROM User u WHERE u.name = :name AND u.phone = :phone AND u.isDeleted = false ORDER BY u.createdAt")
     fun findAllByNameAndPhoneActive(@Param("name") name: String, @Param("phone") phone: String): List<User>
+
+    /** 관리자 사용자 검색 — 이메일/닉네임 부분일치(대소문자 무시), 소프트삭제 제외, 최신순. q가 null/빈문자면 전체. */
+    @Query(
+        """
+        SELECT u FROM User u
+        WHERE u.isDeleted = false
+          AND (:q IS NULL OR :q = ''
+               OR LOWER(u.email) LIKE LOWER(CONCAT('%', :q, '%'))
+               OR LOWER(u.nickname) LIKE LOWER(CONCAT('%', :q, '%')))
+        ORDER BY u.createdAt DESC
+        """,
+    )
+    fun searchForAdmin(@Param("q") q: String?, pageable: Pageable): Page<User>
 }

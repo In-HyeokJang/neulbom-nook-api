@@ -9,6 +9,8 @@ import com.neulbom.nook.api.domain.auth.dto.PasswordResetRequest
 import com.neulbom.nook.api.domain.auth.dto.RefreshRequest
 import com.neulbom.nook.api.domain.auth.dto.SignupRequest
 import com.neulbom.nook.api.domain.auth.dto.TokenResponse
+import com.neulbom.nook.api.domain.auth.dto.VerifyPasswordRequest
+import com.neulbom.nook.api.global.exception.BusinessException
 import com.neulbom.nook.api.global.response.ApiResponse
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.responses.ApiResponse as SwaggerApiResponse
@@ -172,4 +174,21 @@ class AuthController(private val authService: AuthService) {
     fun resetPassword(@Valid @RequestBody request: PasswordResetConfirmRequest) {
         authService.resetPassword(request.token, request.newPassword)
     }
+
+    /**
+     * 비밀번호 재확인. 민감 작업(예: 회원 탈퇴, 관리자 액션) 전 현재 비밀번호를 재확인합니다.
+     *
+     * @param request 현재 비밀번호
+     */
+    @Operation(summary = "비밀번호 재확인", description = "민감 작업 전 현재 비밀번호를 재확인합니다.")
+    @PostMapping("/verify-password")
+    fun verifyPassword(@Valid @RequestBody request: VerifyPasswordRequest): ApiResponse<Nothing> {
+        val ok = authService.verifyPassword(currentUserId(), request.password)
+        if (!ok) throw BusinessException("PASSWORD_MISMATCH", "비밀번호가 일치하지 않습니다.", HttpStatus.UNAUTHORIZED)
+        return ApiResponse.ok()
+    }
+
+    /** JWT principal에서 현재 사용자 ID 추출. */
+    private fun currentUserId(): UUID =
+        UUID.fromString(SecurityContextHolder.getContext().authentication!!.name)
 }

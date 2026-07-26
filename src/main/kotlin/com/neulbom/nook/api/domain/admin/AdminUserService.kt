@@ -20,6 +20,8 @@ class AdminUserService(
     private val deviceService: com.neulbom.nook.api.domain.device.DeviceService,
     private val passwordEncoder: org.springframework.security.crypto.password.PasswordEncoder,
 ) {
+    private val secureRandom = java.security.SecureRandom()
+
     fun list(q: String?, pageable: Pageable): Page<AdminUserResponse> =
         userRepository.searchForAdmin(q, pageable).map(AdminUserResponse::from)
 
@@ -92,9 +94,9 @@ class AdminUserService(
         return temp
     }
 
-    /** 관리자용 임시 비밀번호(12자, 영숫자). */
+    /** 관리자용 임시 비밀번호(12자, 영숫자). 암호학적 난수(SecureRandom) 사용. */
     private fun generateTempPassword(): String {
         val chars = ('A'..'Z') + ('a'..'z') + ('0'..'9')
-        return (1..12).map { chars.random() }.joinToString("")
+        return (1..12).map { chars[secureRandom.nextInt(chars.size)] }.joinToString("")
     }
 }

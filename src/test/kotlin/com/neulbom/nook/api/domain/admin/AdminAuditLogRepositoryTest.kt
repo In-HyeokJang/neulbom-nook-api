@@ -1,5 +1,6 @@
 package com.neulbom.nook.api.domain.admin
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.neulbom.nook.api.support.AbstractIntegrationTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -36,6 +37,10 @@ class AdminAuditLogRepositoryTest : AbstractIntegrationTest() {
 
         assertEquals(AuditAction.USER_ROLE_CHANGE, log.action)
         assertEquals(adminId, log.adminId)
-        assertEquals("""{"before":"USER","after":"ADMIN"}""", log.detail)
+        val mapper = ObjectMapper()
+        assertEquals(
+            mapper.readTree("""{"before":"USER","after":"ADMIN"}"""),
+            mapper.readTree(log.detail!!),
+        )
     }
 }

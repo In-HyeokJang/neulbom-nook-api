@@ -125,7 +125,7 @@ class AuthService(
      *
      * @param request 이메일, 비밀번호
      * @return Access/Refresh 토큰 쌍
-     * @throws BusinessException 자격증명 불일치 또는 삭제된 계정
+     * @throws BusinessException 자격증명 불일치, 삭제된 계정, 또는 정지된 계정(ACCOUNT_SUSPENDED)
      */
     fun login(request: LoginRequest): TokenResponse {
         val user = userRepository.findByEmailAndIsDeletedFalse(request.email)

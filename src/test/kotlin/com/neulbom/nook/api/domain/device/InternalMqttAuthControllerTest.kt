@@ -63,6 +63,21 @@ class InternalMqttAuthControllerTest {
     }
 
     @Test
+    fun `auth denies when username does not match device id`() {
+        // given — 활성 기기는 찾았지만 username이 다른 UUID(device.id 불일치)
+        val device = Device(user = null, name = "t", deviceKey = "key123")
+        val id = UUID.randomUUID()
+        injectId(Device::class.java, device, id)
+        `when`(deviceRepository.findByDeviceKey("key123")).thenReturn(device)
+
+        // when
+        val res = controller.auth("secret-token", MqttAuthRequest("c", UUID.randomUUID().toString(), "key123"))
+
+        // then
+        assertEquals("deny", res.result)
+    }
+
+    @Test
     fun `auth denies when device inactive`() {
         // given
         val device = Device(user = null, name = "t", deviceKey = "key123")

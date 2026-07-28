@@ -57,3 +57,6 @@ springdoc:
     enabled: false
   api-docs:
     enabled: false
+
+internal:
+  mqtt-token: ${INTERNAL_MQTT_TOKEN:}

@@ -124,25 +124,23 @@ class ProvisioningServiceTest {
     }
 
     @Test
-    fun `claim creates device, marks provisioning, and masks device_key`() {
-        // given
+    fun `claim attaches owner to pre-created device, marks provisioning, and masks device_key`() {
+        // given — A2: 배치 발급 시 이미 만들어진 미claim(user=null) Device가 device_key로 조회된다
         val rawKey = "abcdef0123456789abcdef0123456789" // 32자
         val prov = DeviceProvisioning(deviceKey = rawKey, claimCode = "ABCD2345")
         `when`(provisioningRepository.findByClaimCode("ABCD2345")).thenReturn(prov)
         `when`(userRepository.findById(userId))
             .thenReturn(Optional.of(User(email = "u@test.com", passwordHash = "hash", nickname = "n")))
-        `when`(deviceRepository.save(org.mockito.ArgumentMatchers.any(Device::class.java)))
-            .thenAnswer { inv ->
-                val d = inv.arguments[0] as Device
-                injectId(Device::class.java, d, UUID.randomUUID())
-                d
-            }
+        val preCreatedDevice = Device(user = null, name = "새 화분", deviceKey = rawKey)
+        injectId(Device::class.java, preCreatedDevice, UUID.randomUUID())
+        `when`(deviceRepository.findByDeviceKey(rawKey)).thenReturn(preCreatedDevice)
 
         // when
         val res = service.claim(userId, "abcd-2345", "거실 몬스테라")
 
         // then
         assertEquals("거실 몬스테라", res.name)
+        assertNotNull(preCreatedDevice.user) // 새로 만들지 않고 기존 Device에 주인만 붙었다
         assertNotNull(prov.claimedAt)
         assertNotNull(prov.claimedDeviceId)
         // 사용자에게 raw device_key를 노출하지 않는다(마스킹)
@@ -152,22 +150,20 @@ class ProvisioningServiceTest {
 
     @Test
     fun `claim uses default name when name blank`() {
-        // given
-        val prov = DeviceProvisioning(deviceKey = "abcdef0123456789abcdef0123456789", claimCode = "ABCD2345")
+        // given — 선생성 Device의 기본 이름("새 화분")이 그대로 유지된다
+        val deviceKey = "abcdef0123456789abcdef0123456789"
+        val prov = DeviceProvisioning(deviceKey = deviceKey, claimCode = "ABCD2345")
         `when`(provisioningRepository.findByClaimCode("ABCD2345")).thenReturn(prov)
         `when`(userRepository.findById(userId))
             .thenReturn(Optional.of(User(email = "u@test.com", passwordHash = "hash", nickname = "n")))
-        `when`(deviceRepository.save(org.mockito.ArgumentMatchers.any(Device::class.java)))
-            .thenAnswer { inv ->
-                val d = inv.arguments[0] as Device
-                injectId(Device::class.java, d, UUID.randomUUID())
-                d
-            }
+        val preCreatedDevice = Device(user = null, name = "새 화분", deviceKey = deviceKey)
+        injectId(Device::class.java, preCreatedDevice, UUID.randomUUID())
+        `when`(deviceRepository.findByDeviceKey(deviceKey)).thenReturn(preCreatedDevice)
 
         // when
         val res = service.claim(userId, "ABCD2345", "   ")
 
-        // then — 공백 이름은 기본값으로 대체
+        // then — 공백 이름 입력은 무시되고 선생성 시의 기본값이 유지된다
         assertEquals("새 화분", res.name)
     }
 }

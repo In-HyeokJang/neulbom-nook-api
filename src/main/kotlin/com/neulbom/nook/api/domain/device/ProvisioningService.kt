@@ -79,7 +79,7 @@ class ProvisioningService(
      * @param rawCode 입력된 claim code(하이픈·대소문자 무관)
      * @param name    기기 이름(선택, 미입력 시 기본값)
      * @return 연결된 기기 정보 (device_key는 마스킹 — 사용자에게 raw 노출 금지)
-     * @throws BusinessException 코드 없음(404) / 이미 사용됨(409) / 사용자 없음(404)
+     * @throws BusinessException 코드 없음(404) / 이미 사용됨(409) / 사용자 없음(404) / 기기 없음(404)
      */
     @Transactional
     fun claim(userId: UUID, rawCode: String, name: String?): DeviceResponse {
@@ -92,14 +92,14 @@ class ProvisioningService(
         val user = userRepository.findById(userId).orElseThrow {
             BusinessException("USER_NOT_FOUND", "사용자를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
         }
-
-        val device = deviceRepository.save(
-            Device(
-                user = user,
-                name = name?.takeIf { it.isNotBlank() } ?: DEFAULT_DEVICE_NAME,
-                deviceKey = provisioning.deviceKey,
-            ),
-        )
+        // 제조 시 미리 만든 미claim Device를 device_key로 찾아 주인만 붙인다(신규 생성 안 함).
+        val device = deviceRepository.findByDeviceKey(provisioning.deviceKey)
+            ?: throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
+        if (device.user != null) {
+            throw BusinessException("CLAIM_CODE_ALREADY_USED", "이미 등록에 사용된 코드입니다.", HttpStatus.CONFLICT)
+        }
+        device.user = user
+        if (!name.isNullOrBlank()) device.name = name
         provisioning.claimedAt = OffsetDateTime.now()
         provisioning.claimedDeviceId = device.id
 

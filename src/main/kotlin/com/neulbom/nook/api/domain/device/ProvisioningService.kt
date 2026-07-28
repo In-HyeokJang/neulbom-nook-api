@@ -15,7 +15,8 @@ import java.util.UUID
  * 기기 프로비저닝(사전 발급) 및 claim(소유 연결)을 담당하는 서비스.
  *
  * - 관리자: (device_key, claim_code) 쌍을 배치로 사전 발급한다.
- * - 사용자: claim_code로 기기를 자기 계정에 연결하면 Device가 생성된다.
+ * - 사용자: claim_code로 소유 연결(claim)하면, 배치 발급 때 미리 만들어 둔 Device에 주인(user)이 연결되고
+ *   이 레코드가 claimed 처리된다.
  *
  * DeviceService를 건드리지 않기 위해 프로비저닝 로직을 분리했다.
  */
@@ -73,7 +74,7 @@ class ProvisioningService(
 
     /**
      * 사용자가 claim_code로 기기를 자기 계정에 연결합니다.
-     * 성공 시 Device를 생성하고 프로비저닝 레코드를 claimed 처리합니다.
+     * 성공 시 배치 발급 때 선생성된 Device에 주인을 연결하고 프로비저닝 레코드를 claimed 처리합니다.
      *
      * @param userId  현재 로그인 사용자 ID
      * @param rawCode 입력된 claim code(하이픈·대소문자 무관)

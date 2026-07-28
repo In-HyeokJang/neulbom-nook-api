@@ -53,6 +53,12 @@ class ProvisioningServiceTest {
         `when`(provisioningRepository.existsByDeviceKey(anyString())).thenReturn(false)
         `when`(provisioningRepository.existsByClaimCode(anyString())).thenReturn(false)
         `when`(deviceRepository.existsByDeviceKeyAndIsActiveTrue(anyString())).thenReturn(false)
+        `when`(deviceRepository.save(org.mockito.ArgumentMatchers.any(Device::class.java)))
+            .thenAnswer { inv ->
+                val d = inv.arguments[0] as Device
+                injectId(Device::class.java, d, UUID.randomUUID())
+                d
+            }
         `when`(provisioningRepository.save(org.mockito.ArgumentMatchers.any(DeviceProvisioning::class.java)))
             .thenAnswer { inv ->
                 val p = inv.arguments[0] as DeviceProvisioning
@@ -66,6 +72,7 @@ class ProvisioningServiceTest {
         // then
         assertEquals(3, result.size)
         result.forEach {
+            assertNotNull(it.deviceId) // Device id는 null이 아님
             assertEquals(32, it.deviceKey.length) // UUID 하이픈 제거 = 32자
             assertTrue(Regex("^[A-Z0-9]{4}-[A-Z0-9]{4}$").matches(it.claimCode)) { "코드 포맷 불일치: ${it.claimCode}" }
         }

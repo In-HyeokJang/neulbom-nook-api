@@ -46,7 +46,7 @@ class ProvisioningService(
      *
      * @param count      생성할 기기 수
      * @param batchLabel 배치 식별 라벨(선택)
-     * @return 발급된 (device_key, claim_code) 목록 — 이 응답에서만 전체 노출
+     * @return 발급된 (deviceId, device_key, claim_code) 목록 — 이 응답에서만 전체 노출
      */
     @Transactional
     fun createBatch(count: Int, batchLabel: String?): List<AdminProvisioningResponse> =

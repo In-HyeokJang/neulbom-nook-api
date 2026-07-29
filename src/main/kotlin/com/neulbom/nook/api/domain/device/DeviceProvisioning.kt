@@ -26,7 +26,7 @@ import java.util.UUID
 @Table(name = "device_provisioning")
 class DeviceProvisioning(
     @Column(name = "device_key", nullable = false, unique = true)
-    val deviceKey: String,
+    var deviceKey: String,
 
     @Column(name = "claim_code", nullable = false, unique = true)
     val claimCode: String,

@@ -28,7 +28,7 @@ class Device(
 
     // unique 제약은 DB partial unique index(V12)가 담당 — JPA 레벨 unique=true 불필요
     @Column(name = "device_key", nullable = false)
-    val deviceKey: String,
+    var deviceKey: String,
 
     @Column(nullable = false)
     var status: String = DeviceStatus.OFFLINE.name,

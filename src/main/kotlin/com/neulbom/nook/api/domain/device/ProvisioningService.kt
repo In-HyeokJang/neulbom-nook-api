@@ -1,7 +1,10 @@
 package com.neulbom.nook.api.domain.device
 
+import com.neulbom.nook.api.domain.admin.AdminAuditService
+import com.neulbom.nook.api.domain.admin.AuditAction
 import com.neulbom.nook.api.domain.device.dto.AdminProvisioningResponse
 import com.neulbom.nook.api.domain.device.dto.DeviceResponse
+import com.neulbom.nook.api.domain.device.dto.ReissueResponse
 import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
 import org.springframework.http.HttpStatus
@@ -26,6 +29,7 @@ class ProvisioningService(
     private val provisioningRepository: DeviceProvisioningRepository,
     private val deviceRepository: DeviceRepository,
     private val userRepository: UserRepository,
+    private val adminAuditService: AdminAuditService,
 ) {
 
     companion object {
@@ -106,6 +110,41 @@ class ProvisioningService(
 
         // 사용자에게 raw device_key를 노출하지 않는다(프로비저닝 모델의 핵심).
         return DeviceResponse.from(device, maskKey = true)
+    }
+
+    /**
+     * device_key를 재발급한다(분실·유출 대응). 새 고유 key로 provisioning과 연결 device를 갱신하고
+     * 옛 key는 무효화된다. 재발급 후 그 기기는 새 key로 다시 플래시해야 재연결된다.
+     *
+     * @return 새 device_key(raw, 1회 노출)
+     * @throws BusinessException 프로비저닝 없음(404) / 관리자 없음(404)
+     */
+    @Transactional
+    fun reissue(actorId: UUID, provisioningId: UUID, ip: String?): ReissueResponse {
+        val provisioning = provisioningRepository.findById(provisioningId).orElseThrow {
+            BusinessException("PROVISIONING_NOT_FOUND", "발급 기록을 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
+        }
+        val actor = userRepository.findById(actorId).orElseThrow {
+            BusinessException("USER_NOT_FOUND", "사용자를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
+        }
+        val newKey = generateUniqueDeviceKey()
+        val device = deviceRepository.findByDeviceKey(provisioning.deviceKey) // 없을 수 있음(옛 미claim)
+        provisioning.deviceKey = newKey
+        device?.deviceKey = newKey
+        adminAuditService.record(
+            adminId = actorId,
+            adminEmail = actor.email,
+            action = AuditAction.DEVICE_KEY_REISSUE,
+            targetType = "DEVICE",
+            targetId = device?.id,
+            detail = """{"provisioningId":"$provisioningId"}""", // key raw는 로그 금지
+            ip = ip,
+        )
+        return ReissueResponse(
+            deviceId = device?.id,
+            deviceKey = newKey,
+            claimCode = formatClaimCode(provisioning.claimCode),
+        )
     }
 
     /**

@@ -35,6 +35,11 @@ mqtt:
 cors:
   allowed-origin: ${CORS_ALLOWED_ORIGIN:https://nook.neulbom.com}
 
+# 비밀번호 재설정 링크 base-url — prod 기본값은 배포된 프론트. 링크가 프론트 /reset-password 라우트로 향한다.
+app:
+  password-reset:
+    base-url: ${PASSWORD_RESET_BASE_URL:https://neulbom-nook-web.vercel.app/reset-password}
+
 server:
   port: ${PORT:8080}
 

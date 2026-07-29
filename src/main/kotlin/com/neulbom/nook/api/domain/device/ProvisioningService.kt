@@ -15,7 +15,8 @@ import java.util.UUID
  * 기기 프로비저닝(사전 발급) 및 claim(소유 연결)을 담당하는 서비스.
  *
  * - 관리자: (device_key, claim_code) 쌍을 배치로 사전 발급한다.
- * - 사용자: claim_code로 기기를 자기 계정에 연결하면 Device가 생성된다.
+ * - 사용자: claim_code로 소유 연결(claim)하면, 배치 발급 때 미리 만들어 둔 Device에 주인(user)이 연결되고
+ *   이 레코드가 claimed 처리된다.
  *
  * DeviceService를 건드리지 않기 위해 프로비저닝 로직을 분리했다.
  */
@@ -46,20 +47,26 @@ class ProvisioningService(
      *
      * @param count      생성할 기기 수
      * @param batchLabel 배치 식별 라벨(선택)
-     * @return 발급된 (device_key, claim_code) 목록 — 이 응답에서만 전체 노출
+     * @return 발급된 (deviceId, device_key, claim_code) 목록 — 이 응답에서만 전체 노출
      */
     @Transactional
     fun createBatch(count: Int, batchLabel: String?): List<AdminProvisioningResponse> =
         (1..count).map {
+            val deviceKey = generateUniqueDeviceKey()
+            // 제조 시점에 신원(device.id) 확정 — 주인 없는(user=null) Device를 먼저 만든다.
+            val device = deviceRepository.save(
+                Device(user = null, name = DEFAULT_DEVICE_NAME, deviceKey = deviceKey),
+            )
             val saved = provisioningRepository.save(
                 DeviceProvisioning(
-                    deviceKey = generateUniqueDeviceKey(),
+                    deviceKey = deviceKey,
                     claimCode = generateUniqueClaimCode(),
                     batchLabel = batchLabel,
                 ),
             )
             AdminProvisioningResponse(
                 provisioningId = saved.id!!,
+                deviceId = device.id!!,
                 deviceKey = saved.deviceKey,
                 claimCode = formatClaimCode(saved.claimCode),
             )
@@ -67,13 +74,13 @@ class ProvisioningService(
 
     /**
      * 사용자가 claim_code로 기기를 자기 계정에 연결합니다.
-     * 성공 시 Device를 생성하고 프로비저닝 레코드를 claimed 처리합니다.
+     * 성공 시 배치 발급 때 선생성된 Device에 주인을 연결하고 프로비저닝 레코드를 claimed 처리합니다.
      *
      * @param userId  현재 로그인 사용자 ID
      * @param rawCode 입력된 claim code(하이픈·대소문자 무관)
      * @param name    기기 이름(선택, 미입력 시 기본값)
      * @return 연결된 기기 정보 (device_key는 마스킹 — 사용자에게 raw 노출 금지)
-     * @throws BusinessException 코드 없음(404) / 이미 사용됨(409) / 사용자 없음(404)
+     * @throws BusinessException 코드 없음(404) / 이미 사용됨(409) / 사용자 없음(404) / 기기 없음(404)
      */
     @Transactional
     fun claim(userId: UUID, rawCode: String, name: String?): DeviceResponse {
@@ -86,14 +93,14 @@ class ProvisioningService(
         val user = userRepository.findById(userId).orElseThrow {
             BusinessException("USER_NOT_FOUND", "사용자를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
         }
-
-        val device = deviceRepository.save(
-            Device(
-                user = user,
-                name = name?.takeIf { it.isNotBlank() } ?: DEFAULT_DEVICE_NAME,
-                deviceKey = provisioning.deviceKey,
-            ),
-        )
+        // 제조 시 미리 만든 미claim Device를 device_key로 찾아 주인만 붙인다(신규 생성 안 함).
+        val device = deviceRepository.findByDeviceKey(provisioning.deviceKey)
+            ?: throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
+        if (device.user != null) {
+            throw BusinessException("CLAIM_CODE_ALREADY_USED", "이미 등록에 사용된 코드입니다.", HttpStatus.CONFLICT)
+        }
+        device.user = user
+        if (!name.isNullOrBlank()) device.name = name
         provisioning.claimedAt = OffsetDateTime.now()
         provisioning.claimedDeviceId = device.id
 

@@ -60,6 +60,7 @@ class SecurityConfig(
                     .requestMatchers(HttpMethod.GET, "/api/v1/auth/check-email").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/auth/check-nickname").permitAll()
                     .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                    .requestMatchers("/internal/**").permitAll()   // EMQX 인증 위임(컨트롤러가 X-Internal-Token으로 방어)
 
                 // Swagger: prod 환경에서는 swagger.enabled=false 로 비활성화
                 if (swaggerEnabled) {

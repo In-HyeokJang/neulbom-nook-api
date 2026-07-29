@@ -33,3 +33,6 @@ rate-limit:
     enabled: true
     capacity: 5          # 허용 횟수
     refill-minutes: 15   # 리필 주기 (분)
+
+internal:
+  mqtt-token: ${INTERNAL_MQTT_TOKEN:}

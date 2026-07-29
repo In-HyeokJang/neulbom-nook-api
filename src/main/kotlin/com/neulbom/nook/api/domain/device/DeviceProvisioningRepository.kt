@@ -5,7 +5,7 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
-import java.time.OffsetDateTime
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -74,11 +74,14 @@ interface ProvisioningRow {
     val claimCode: String
     val deviceKey: String
     val batchLabel: String?
-    val claimedAt: OffsetDateTime?
-    val createdAt: OffsetDateTime
+    // native 쿼리 projection은 raw JDBC 타입을 받는다 — timestamptz는 Instant로 온다.
+    // (엔티티는 Hibernate가 OffsetDateTime으로 매핑하지만 native projection엔 컨버터가 없다.)
+    // 서비스(ProvisioningQueryService)에서 OffsetDateTime으로 변환한다.
+    val claimedAt: Instant?
+    val createdAt: Instant
     val deviceActive: Boolean?
     val deviceStatus: String?
-    val lastSeenAt: OffsetDateTime?
+    val lastSeenAt: Instant?
     val ownerEmail: String?
     val ownerNickname: String?
 }

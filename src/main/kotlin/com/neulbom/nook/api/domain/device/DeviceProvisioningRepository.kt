@@ -33,6 +33,8 @@ interface DeviceProvisioningRepository : JpaRepository<DeviceProvisioning, UUID>
                    p.created_at AS createdAt, d.is_active AS deviceActive, d.status AS deviceStatus,
                    d.last_seen_at AS lastSeenAt, u.email AS ownerEmail, u.nickname AS ownerNickname
             FROM device_provisioning p
+            -- device_key는 provisioning 테이블 전체에서 유일함(생성 시 generateUniqueDeviceKey가 보장) —
+            -- 이 조인은 provisioning 1건당 device를 최대 1건만 매칭한다(행 부풀림 없음).
             LEFT JOIN devices d ON d.device_key = p.device_key
             LEFT JOIN users u ON u.id = d.user_id
             WHERE (:q IS NULL OR p.claim_code ILIKE ('%' || :q || '%')
@@ -41,7 +43,7 @@ interface DeviceProvisioningRepository : JpaRepository<DeviceProvisioning, UUID>
                    OR (:status = 'UNCLAIMED' AND p.claimed_at IS NULL)
                    OR (:status = 'INACTIVE'  AND p.claimed_at IS NOT NULL AND d.is_active = false)
                    OR (:status = 'ONLINE'    AND p.claimed_at IS NOT NULL AND d.is_active = true AND d.status = 'ONLINE')
-                   OR (:status = 'WAITING'   AND p.claimed_at IS NOT NULL AND d.is_active = true AND (d.status IS NULL OR d.status <> 'ONLINE')))
+                   OR (:status = 'WAITING'   AND p.claimed_at IS NOT NULL AND (d.is_active IS NULL OR d.is_active = true) AND (d.status IS NULL OR d.status <> 'ONLINE')))
             ORDER BY p.created_at DESC
         """,
         countQuery = """
@@ -54,7 +56,7 @@ interface DeviceProvisioningRepository : JpaRepository<DeviceProvisioning, UUID>
                    OR (:status = 'UNCLAIMED' AND p.claimed_at IS NULL)
                    OR (:status = 'INACTIVE'  AND p.claimed_at IS NOT NULL AND d.is_active = false)
                    OR (:status = 'ONLINE'    AND p.claimed_at IS NOT NULL AND d.is_active = true AND d.status = 'ONLINE')
-                   OR (:status = 'WAITING'   AND p.claimed_at IS NOT NULL AND d.is_active = true AND (d.status IS NULL OR d.status <> 'ONLINE')))
+                   OR (:status = 'WAITING'   AND p.claimed_at IS NOT NULL AND (d.is_active IS NULL OR d.is_active = true) AND (d.status IS NULL OR d.status <> 'ONLINE')))
         """,
         nativeQuery = true,
     )

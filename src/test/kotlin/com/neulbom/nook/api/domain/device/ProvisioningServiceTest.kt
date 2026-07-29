@@ -1,5 +1,6 @@
 package com.neulbom.nook.api.domain.device
 
+import com.neulbom.nook.api.domain.admin.AdminAuditService
 import com.neulbom.nook.api.domain.user.User
 import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
@@ -28,6 +29,7 @@ class ProvisioningServiceTest {
     @Mock private lateinit var provisioningRepository: DeviceProvisioningRepository
     @Mock private lateinit var deviceRepository: DeviceRepository
     @Mock private lateinit var userRepository: UserRepository
+    @Mock private lateinit var adminAuditService: AdminAuditService
 
     private lateinit var service: ProvisioningService
 
@@ -35,7 +37,7 @@ class ProvisioningServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = ProvisioningService(provisioningRepository, deviceRepository, userRepository)
+        service = ProvisioningService(provisioningRepository, deviceRepository, userRepository, adminAuditService)
     }
 
     /** val id 필드에 reflection으로 UUID를 주입한다(JPA save 모킹용). */

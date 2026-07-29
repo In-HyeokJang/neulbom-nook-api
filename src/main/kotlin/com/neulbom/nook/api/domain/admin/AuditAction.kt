@@ -8,5 +8,6 @@ enum class AuditAction {
     USER_DELETE,
     USER_PASSWORD_RESET,
     DEVICE_PROVISION,
+    DEVICE_KEY_REISSUE,
     ADMIN_LOGIN,
 }

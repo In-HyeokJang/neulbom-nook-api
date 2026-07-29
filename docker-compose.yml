@@ -65,6 +65,12 @@ services:
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
       # CORS — 실제 프론트엔드 도메인으로 변경 필요
       CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-https://nook.neulbom.com}
+      # 메일(SMTP) — 비밀번호 재설정 실발송. MAIL_ENABLED=true 로 켜야 실제 발송(.env에서 주입).
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Nook}
+      PASSWORD_RESET_BASE_URL: ${PASSWORD_RESET_BASE_URL:-https://neulbom-nook-web.vercel.app/reset-password}
     depends_on:
       postgres:
         condition: service_healthy

@@ -3,6 +3,26 @@ spring:
     name: nook-api
   profiles:
     active: dev
+  # 메일(SMTP) — 제공자 무관. Gmail 기본값이며 host/username/password 환경변수만 바꾸면 SES/Resend 등으로 전환.
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
+app:
+  mail:
+    # true일 때만 실제 SMTP 발송(smtpPasswordResetSender 활성). 기본 false → 안전하게 로깅 방식 유지.
+    enabled: ${MAIL_ENABLED:false}
+    from-name: ${MAIL_FROM_NAME:Nook}
+  password-reset:
+    base-url: ${PASSWORD_RESET_BASE_URL:http://localhost:5173/reset-password}
 
 management:
   endpoints:

@@ -1,0 +1,28 @@
+package com.neulbom.nook.api.domain.device
+
+import com.neulbom.nook.api.domain.device.dto.AdminProvisioningListItem
+import com.neulbom.nook.api.global.response.ApiResponse
+import io.swagger.v3.oas.annotations.tags.Tag
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
+import org.springframework.data.web.PageableDefault
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+
+/** 관리자 기기 관리(프로비저닝 현황). ADMIN 전용 — SecurityConfig가 admin 하위 경로를 게이트한다. */
+@Tag(name = "Admin Provisioning", description = "관리자 기기 관리 목록/재발급")
+@RestController
+@RequestMapping("/api/v1/admin/provisionings")
+class AdminProvisioningController(
+    private val provisioningQueryService: ProvisioningQueryService,
+) {
+    @GetMapping
+    fun list(
+        @RequestParam(required = false) query: String?,
+        @RequestParam(required = false) status: String?,
+        @PageableDefault(size = 20) pageable: Pageable,
+    ): ApiResponse<Page<AdminProvisioningListItem>> =
+        ApiResponse.ok(provisioningQueryService.list(query, status, pageable))
+}

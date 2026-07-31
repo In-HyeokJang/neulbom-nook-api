@@ -27,6 +27,7 @@ class MqttSubscriber(
     private val sensorService: SensorService,
     private val deviceService: DeviceService,
     private val objectMapper: ObjectMapper,
+    private val mqttHealthIndicator: MqttHealthIndicator,
 ) {
 
     private val log = LoggerFactory.getLogger(MqttSubscriber::class.java)
@@ -38,6 +39,11 @@ class MqttSubscriber(
      */
     @ServiceActivator(inputChannel = "mqttInputChannel")
     fun handle(message: Message<*>) {
+        // 메시지가 도착했다 = 브로커와 연결돼 있다. 영속 세션 재연결 시 재구독 이벤트가
+        // 오지 않아 헬스가 DOWN 으로 고착되는 것을 막는다. 토픽이 잘못돼 아래에서
+        // 버려지더라도 연결 사실은 성립하므로 파싱 이전에 기록한다.
+        mqttHealthIndicator.markAlive()
+
         val topic = message.headers["mqtt_receivedTopic"] as? String ?: return
         val payload = message.payload.toString()
         val parts = topic.split("/")

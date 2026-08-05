@@ -11,6 +11,9 @@ interface DeviceRepository : JpaRepository<Device, UUID> {
     fun findAllByUserIdAndIsActiveTrue(userId: UUID): List<Device>
     fun findByDeviceKey(deviceKey: String): Device?
 
+    /** 관리자 대시보드 통계용 활성 기기 수. */
+    fun countByIsActiveTrue(): Long
+
     /** 활성 기기 중 동일 device_key 존재 여부 (V12 partial unique index 대응) */
     @Query("SELECT COUNT(d) > 0 FROM Device d WHERE d.deviceKey = :deviceKey AND d.isActive = true")
     fun existsByDeviceKeyAndIsActiveTrue(@Param("deviceKey") deviceKey: String): Boolean

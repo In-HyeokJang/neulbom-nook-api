@@ -7,4 +7,5 @@ import java.util.UUID
 
 interface AdminAuditLogRepository : JpaRepository<AdminAuditLog, UUID> {
     fun findAllByOrderByCreatedAtDesc(pageable: Pageable): Page<AdminAuditLog>
+    fun findByActionOrderByCreatedAtDesc(action: AuditAction, pageable: Pageable): Page<AdminAuditLog>
 }

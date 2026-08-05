@@ -5,11 +5,22 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.OffsetDateTime
 import java.util.UUID
 
 interface UserRepository : JpaRepository<User, UUID> {
     fun findByEmail(email: String): User?
     fun existsByEmail(email: String): Boolean
+
+    // [NOTE] 아래 3개도 'isDeleted'/'isActive'의 is 접두사로 인해 파생 쿼리가 동작하지 않아 @Query 사용
+    @Query("SELECT COUNT(u) FROM User u WHERE u.isDeleted = false")
+    fun countByIsDeletedFalse(): Long
+
+    @Query("SELECT COUNT(u) FROM User u WHERE u.isActive = true AND u.isDeleted = false")
+    fun countByIsActiveTrueAndIsDeletedFalse(): Long
+
+    @Query("SELECT COUNT(u) FROM User u WHERE u.createdAt > :createdAt AND u.isDeleted = false")
+    fun countByCreatedAtAfterAndIsDeletedFalse(@Param("createdAt") createdAt: OffsetDateTime): Long
 
     // [NOTE] Kotlin Boolean 프로퍼티 'isDeleted'의 is 접두사로 인해
     // Spring Data 쿼리 파생이 동작하지 않아 @Query 사용

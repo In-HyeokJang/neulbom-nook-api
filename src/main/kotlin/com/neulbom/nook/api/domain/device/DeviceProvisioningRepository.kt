@@ -22,6 +22,9 @@ interface DeviceProvisioningRepository : JpaRepository<DeviceProvisioning, UUID>
     /** 동일 claim_code 존재 여부 (생성 시 고유성 보장용). */
     fun existsByClaimCode(claimCode: String): Boolean
 
+    /** 관리자 대시보드 통계용 클레임 완료 건수. */
+    fun countByClaimedAtIsNotNull(): Long
+
     /**
      * 관리자 목록용 조인 조회. provisioning ⇄ devices(device_key) ⇄ users.
      * status 필터: null=전체 / UNCLAIMED / WAITING / ONLINE / INACTIVE.

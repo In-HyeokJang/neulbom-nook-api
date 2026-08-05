@@ -106,8 +106,11 @@ class DeviceService(
             ?: throw BusinessException("MQTT_DISABLED", "MQTT 서비스가 비활성화 상태입니다.", HttpStatus.SERVICE_UNAVAILABLE)
         // [FIX] 트리플쿼트 문자열로 통일 — 정규따옴표(") 이스케이프 불필요, JSON 정합성 보장
         // action 필드는 @Pattern(^[a-zA-Z0-9_]+$) 검증 통과 후 여기 도달하므로 injection 안전
+        // ★ src="manual" — 이 경로는 항상 사람이 화면에서 누른 것이다(JWT 인증 + 소유권 검증을
+        //   통과해야 도달한다). 기기는 이 값을 보고 센서 판단을 덮어쓰고, 자동급수 잠금도 푼다.
+        //   시계가 울려서 나가는 급수는 DynamicSchedulerService 가 src="schedule" 로 보낸다.
         val durationPart = if (request.duration != null) ""","duration":${request.duration}""" else ""
-        val payload = """{"action":"${request.action}"$durationPart}"""
+        val payload = """{"action":"${request.action}"$durationPart,"src":"manual"}"""
         publisher.publishCommand(device.id!!, payload)
     }
 

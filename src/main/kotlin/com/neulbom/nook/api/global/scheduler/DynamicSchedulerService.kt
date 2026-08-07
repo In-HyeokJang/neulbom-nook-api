@@ -135,7 +135,11 @@ class DynamicSchedulerService {
                 log.warn("MQTT 비활성화 상태 — 급수 명령 스킵. deviceId={}", deviceId)
             }
         }.onFailure {
-            log.error("급수 명령 발행 실패. deviceId={}", deviceId, it)
+            // 여기서 삼키는 것은 의도된 것이다. 스케줄 급수에는 다음 주기가 있고, 예외가
+            // ScheduledFuture 밖으로 나가면 그 기기의 스케줄이 통째로 취소된다 —
+            // 브로커가 잠깐 끊긴 대가로 급수가 영원히 멈춘다.
+            // 다만 사용자는 이 실패를 알 방법이 여전히 없다. 그건 알림 채널(X-3)의 몫이다.
+            log.error("급수 명령 발행 실패 — 다음 주기에 재시도됨. deviceId={}", deviceId, it)
         }
     }
 }

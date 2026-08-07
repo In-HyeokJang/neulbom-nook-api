@@ -5,6 +5,7 @@ import com.neulbom.nook.api.domain.device.dto.DeviceRegisterRequest
 import com.neulbom.nook.api.domain.user.User
 import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
+import com.neulbom.nook.api.global.mqtt.MqttPublishException
 import com.neulbom.nook.api.global.mqtt.MqttPublisher
 import com.neulbom.nook.api.global.scheduler.DynamicSchedulerService
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -247,6 +248,25 @@ class DeviceServiceTest {
         }
         assertEquals("WATERING_DAILY_LIMIT", ex.errorCode)
         verifyNoInteractions(mqttPublisher)
+    }
+
+    @Test
+    fun `sendCommand propagates publish failure instead of reporting success`() {
+        // given — 상한은 모두 통과하지만 브로커 발행이 실패한다
+        injectMqttPublisher()
+        givenOwnedDevice()
+        `when`(manualWateringEventRepository.findLastCreatedAt(deviceId)).thenReturn(null)
+        `when`(manualWateringEventRepository.countByDeviceIdAndCreatedAtGreaterThanEqual(eq(deviceId), any()))
+            .thenReturn(0L)
+        `when`(manualWateringEventRepository.sumDurationSecSince(eq(deviceId), any())).thenReturn(0L)
+        org.mockito.Mockito.doThrow(MqttPublishException("nook/$deviceId/command"))
+            .`when`(mqttPublisher).publishCommand(eq(deviceId), org.mockito.ArgumentMatchers.anyString())
+
+        // when & then — 예외가 밖으로 나가야 트랜잭션이 롤백되고(급수 이력 취소) 503이 나간다.
+        // 삼키면 물은 안 나갔는데 200 + "명령을 보냈습니다"가 되고, 상한만 축낸다.
+        assertThrows(MqttPublishException::class.java) {
+            deviceService.sendCommand(deviceId, userId, DeviceCommandRequest(action = "water", duration = 10))
+        }
     }
 
     @Test

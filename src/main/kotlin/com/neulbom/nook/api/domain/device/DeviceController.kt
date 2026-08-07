@@ -108,7 +108,10 @@ class DeviceController(private val deviceService: DeviceService) {
             responseCode = "429",
             description = "급수 쿨다운 중(WATERING_COOLDOWN) 또는 24시간 상한 초과(WATERING_DAILY_LIMIT)",
         ),
-        SwaggerApiResponse(responseCode = "503", description = "MQTT 비활성화 (MQTT_DISABLED)"),
+        SwaggerApiResponse(
+            responseCode = "503",
+            description = "MQTT 비활성화(MQTT_DISABLED) 또는 브로커 발행 실패(MQTT_PUBLISH_FAILED)",
+        ),
     )
     @PostMapping("/{id}/command")
     fun sendCommand(

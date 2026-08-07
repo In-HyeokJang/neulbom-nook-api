@@ -102,6 +102,9 @@ class DeviceService(
      * @param id      대상 기기 UUID
      * @param userId  요청 사용자 ID
      * @param request 명령 요청 (action, duration)
+     * 발행에 실패하면 `MqttPublishException`이 그대로 올라가 503이 된다. 이때 트랜잭션이
+     * 롤백되므로 위에서 남긴 급수 이력도 함께 사라진다 — 물이 안 나갔으면 계상도 안 한다.
+     *
      * @throws BusinessException 기기 없음(404), 급수 상한 초과(429), MQTT 비활성화(503)
      */
     // 급수 이력을 남기므로 쓰기 트랜잭션이 필요하다(클래스 레벨 readOnly=true 를 덮어씀).

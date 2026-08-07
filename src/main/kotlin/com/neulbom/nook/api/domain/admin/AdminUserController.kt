@@ -59,16 +59,13 @@ class AdminUserController(private val adminUserService: AdminUserService) {
         adminUserService.softDelete(currentAdminId(), id, httpRequest.remoteAddr)
     }
 
+    /** 비밀번호 강제 초기화 — 대상에게 재설정 메일을 보낸다(임시 비번을 반환하지 않는다). */
     @PostMapping("/{id}/password-reset")
     fun resetPassword(
         @PathVariable id: UUID,
         httpRequest: jakarta.servlet.http.HttpServletRequest,
-    ): ApiResponse<com.neulbom.nook.api.domain.admin.dto.TempPasswordResponse> =
-        ApiResponse.ok(
-            com.neulbom.nook.api.domain.admin.dto.TempPasswordResponse(
-                adminUserService.resetPassword(currentAdminId(), id, httpRequest.remoteAddr),
-            ),
-        )
+    ): ApiResponse<com.neulbom.nook.api.domain.admin.dto.PasswordResetTriggerResponse> =
+        ApiResponse.ok(adminUserService.resetPassword(currentAdminId(), id, httpRequest.remoteAddr))
 
     private fun currentAdminId(): UUID =
         UUID.fromString(org.springframework.security.core.context.SecurityContextHolder.getContext().authentication!!.name)

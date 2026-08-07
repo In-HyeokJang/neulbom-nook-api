@@ -190,6 +190,19 @@ class AuthService(
             log.info("비밀번호 재설정 요청 — 미가입 이메일이라 무시함")
             return
         }
+        issuePasswordResetLink(user)
+    }
+
+    /**
+     * 해당 사용자에게 재설정 링크를 새로 발급해 발송 경로(메일)로 전달한다.
+     * 이전에 발급된 미사용 링크는 즉시 무효화된다.
+     *
+     * 관리자의 강제 초기화([com.neulbom.nook.api.domain.admin.AdminUserService.resetPassword])도
+     * 이 경로를 그대로 쓴다 — 토큰 원문이 API 응답이나 관리자 화면으로 새어나가지 않게 하기 위해서다.
+     *
+     * @param user 이미 조회된 대상 사용자
+     */
+    fun issuePasswordResetLink(user: User) {
         val now = OffsetDateTime.now()
         // 새 링크를 발급하면 이전 링크는 즉시 무효화한다.
         passwordResetTokenRepository.invalidateAllByUserId(user.id!!, now)

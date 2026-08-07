@@ -94,11 +94,19 @@ class DeviceController(private val deviceService: DeviceService) {
      * @param id      대상 기기 UUID
      * @param request 명령 요청 (action, duration)
      */
-    @Operation(summary = "기기 제어 명령", description = "MQTT를 통해 ESP32 기기로 제어 명령을 발행합니다.")
+    @Operation(
+        summary = "기기 제어 명령",
+        description = "MQTT를 통해 ESP32 기기로 제어 명령을 발행합니다. " +
+            "급수(`water`)는 쿨다운 10분 · 직전 24시간 누적 180초 / 10회 상한이 적용됩니다.",
+    )
     @ApiResponses(
         SwaggerApiResponse(responseCode = "200", description = "명령 발행 성공"),
         SwaggerApiResponse(responseCode = "401", description = "인증 필요"),
         SwaggerApiResponse(responseCode = "404", description = "기기 없음 (DEVICE_NOT_FOUND)"),
+        SwaggerApiResponse(
+            responseCode = "429",
+            description = "급수 쿨다운 중(WATERING_COOLDOWN) 또는 24시간 상한 초과(WATERING_DAILY_LIMIT)",
+        ),
         SwaggerApiResponse(responseCode = "503", description = "MQTT 비활성화 (MQTT_DISABLED)"),
     )
     @PostMapping("/{id}/command")

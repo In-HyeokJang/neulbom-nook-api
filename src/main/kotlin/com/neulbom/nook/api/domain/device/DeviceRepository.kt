@@ -1,6 +1,8 @@
 package com.neulbom.nook.api.domain.device
 
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -24,6 +26,18 @@ interface DeviceRepository : JpaRepository<Device, UUID> {
      */
     @Query("SELECT d FROM Device d WHERE d.id = :id AND d.user.id = :userId AND d.isActive = true")
     fun findByIdAndUserId(@Param("id") id: UUID, @Param("userId") userId: UUID): Device?
+
+    /**
+     * [findByIdAndUserId]와 같지만 기기 행에 쓰기 잠금을 겁니다.
+     *
+     * 수동 급수 상한 판정이 "읽고 → 판단하고 → 기록"이라 그대로 두면 동시 요청 두 건이
+     * 둘 다 통과합니다(버튼 연타는 실제로 그런 모양의 요청을 만듭니다). 기기 행을 잠가
+     * 같은 기기에 대한 판정을 직렬화합니다. 잠그는 대상이 급수 이력이 아니라 기기인 이유는,
+     * 첫 급수일 때 잠글 이력 행 자체가 없기 때문입니다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM Device d WHERE d.id = :id AND d.user.id = :userId AND d.isActive = true")
+    fun findByIdAndUserIdForUpdate(@Param("id") id: UUID, @Param("userId") userId: UUID): Device?
 
     /** 회원 탈퇴 시 해당 사용자의 모든 활성 기기를 비활성화합니다. */
     @Modifying

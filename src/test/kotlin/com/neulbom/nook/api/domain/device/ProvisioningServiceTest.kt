@@ -1,10 +1,12 @@
 package com.neulbom.nook.api.domain.device
 
 import com.neulbom.nook.api.domain.admin.AdminAuditService
+import com.neulbom.nook.api.domain.device.dto.DeviceResponse
 import com.neulbom.nook.api.domain.user.User
 import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -145,9 +147,12 @@ class ProvisioningServiceTest {
         assertNotNull(preCreatedDevice.user) // 새로 만들지 않고 기존 Device에 주인만 붙었다
         assertNotNull(prov.claimedAt)
         assertNotNull(prov.claimedDeviceId)
-        // 사용자에게 raw device_key를 노출하지 않는다(마스킹)
-        assertTrue(res.deviceKey != rawKey)
-        assertTrue(res.deviceKey.contains("..."))
+        // 사용자에게 device_key 를 아예 넘기지 않는다 — DeviceResponse 에 그 필드가 없다(API-4).
+        // 마스킹된 값도 실어 보내지 않으므로, raw 유출 여부를 여기서 확인할 대상 자체가 사라졌다.
+        assertFalse(
+            DeviceResponse::class.java.declaredFields.any { it.name == "deviceKey" },
+            "조회 DTO에 deviceKey 필드가 다시 생겼습니다. 목록/단건 응답으로 인증키가 새어 나갑니다.",
+        )
     }
 
     @Test

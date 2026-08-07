@@ -2,6 +2,7 @@ package com.neulbom.nook.api.domain.device
 
 import com.neulbom.nook.api.domain.device.dto.DeviceCommandRequest
 import com.neulbom.nook.api.domain.device.dto.DeviceRegisterRequest
+import com.neulbom.nook.api.domain.device.dto.DeviceRegisterResponse
 import com.neulbom.nook.api.domain.device.dto.DeviceResponse
 import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
@@ -36,23 +37,23 @@ class DeviceService(
      * 현재 사용자의 활성화된 기기 목록을 반환합니다.
      *
      * @param userId 조회할 사용자 ID
-     * @return 기기 응답 목록 (device_key 마스킹 적용)
+     * @return 기기 응답 목록 (device_key 미포함)
      */
     fun findAllByUserId(userId: UUID): List<DeviceResponse> =
-        deviceRepository.findAllByUserIdAndIsActiveTrue(userId).map { DeviceResponse.from(it, maskKey = true) }
+        deviceRepository.findAllByUserIdAndIsActiveTrue(userId).map { DeviceResponse.from(it) }
 
     /**
      * 현재 사용자 소유의 기기 단건을 조회합니다.
      *
      * @param id     기기 UUID
      * @param userId 요청 사용자 ID
-     * @return DeviceResponse (device_key 마스킹 적용)
+     * @return DeviceResponse (device_key 미포함)
      * @throws BusinessException 기기를 찾을 수 없는 경우
      */
     fun findByIdAndUserId(id: UUID, userId: UUID): DeviceResponse =
         (deviceRepository.findByIdAndUserId(id, userId)
             ?: throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND))
-            .let { DeviceResponse.from(it, maskKey = true) }
+            .let { DeviceResponse.from(it) }
 
     /**
      * 새 기기를 등록합니다. device_key는 UUID 기반으로 자동 생성됩니다.
@@ -60,19 +61,19 @@ class DeviceService(
      *
      * @param userId  등록 사용자 ID
      * @param request 기기명 등 등록 정보
-     * @return 등록된 기기 응답 (device_key 전체 노출)
+     * @return 등록된 기기 응답 (device_key 전체 노출 — 이 경로에서만)
      * @throws BusinessException 사용자를 찾을 수 없는 경우
      */
     @Transactional
-    fun register(userId: UUID, request: DeviceRegisterRequest): DeviceResponse {
+    fun register(userId: UUID, request: DeviceRegisterRequest): DeviceRegisterResponse {
         val user = userRepository.findById(userId).orElseThrow {
             BusinessException("USER_NOT_FOUND", "사용자를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
         }
         val device = deviceRepository.save(
             Device(user = user, name = request.name, deviceKey = generateUniqueDeviceKey(), zone = request.zone),
         )
-        // 등록 시에만 device_key 전체 반환
-        return DeviceResponse.from(device, maskKey = false)
+        // 등록 시에만 device_key 전체 반환 — 그래서 반환 타입 자체가 다르다
+        return DeviceRegisterResponse.from(device)
     }
 
     /**

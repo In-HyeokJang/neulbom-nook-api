@@ -263,11 +263,13 @@ X-Device-Key: {deviceKey}
     "zone": "베란다1",
     "deviceKey": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
     "status": "OFFLINE",
-    "lastSeenAt": null,
     "createdAt": "2026-06-17T09:00:00+09:00"
   }
 }
 ```
+
+> `deviceKey` 원본은 **이 응답에서만** 나갑니다. 이후 어떤 조회에도 실리지 않으므로
+> (마스킹된 형태로도) 여기서 받아 두지 않으면 관리자 재발급 외에는 되찾을 수 없습니다.
 
 ---
 
@@ -275,7 +277,8 @@ X-Device-Key: {deviceKey}
 
 **인증**: `Authorization: Bearer {accessToken}`
 
-소프트 삭제된 기기는 제외됩니다. `deviceKey`는 마스킹 처리됩니다.
+소프트 삭제된 기기는 제외됩니다. `deviceKey`는 **응답에 포함되지 않습니다** — 마스킹된
+값도 나가지 않습니다. 이 값은 MQTT 인증 자격증명이고, 화면은 기기를 `id`로 다룹니다.
 
 **응답 200 OK**
 ```json
@@ -286,7 +289,6 @@ X-Device-Key: {deviceKey}
       "id": "550e8400-e29b-41d4-a716-446655440000",
       "name": "베란다 기기",
       "zone": "베란다1",
-      "deviceKey": "a1b2c3d4...c3d4",
       "status": "ONLINE",
       "lastSeenAt": "2026-06-17T09:30:00+09:00",
       "createdAt": "2026-06-17T09:00:00+09:00"

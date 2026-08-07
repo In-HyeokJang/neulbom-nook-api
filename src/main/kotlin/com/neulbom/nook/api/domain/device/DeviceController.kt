@@ -2,6 +2,7 @@ package com.neulbom.nook.api.domain.device
 
 import com.neulbom.nook.api.domain.device.dto.DeviceCommandRequest
 import com.neulbom.nook.api.domain.device.dto.DeviceRegisterRequest
+import com.neulbom.nook.api.domain.device.dto.DeviceRegisterResponse
 import com.neulbom.nook.api.domain.device.dto.DeviceResponse
 import com.neulbom.nook.api.global.response.ApiResponse
 import io.swagger.v3.oas.annotations.Operation
@@ -37,13 +38,13 @@ class DeviceController(private val deviceService: DeviceService) {
     )
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    fun register(@Valid @RequestBody request: DeviceRegisterRequest): ApiResponse<DeviceResponse> =
+    fun register(@Valid @RequestBody request: DeviceRegisterRequest): ApiResponse<DeviceRegisterResponse> =
         ApiResponse.ok(deviceService.register(currentUserId(), request))
 
     /**
      * 현재 사용자의 활성화된 기기 목록을 반환합니다.
      *
-     * @return 기기 목록 (device_key 마스킹)
+     * @return 기기 목록 (device_key 미포함)
      */
     @Operation(summary = "기기 목록 조회", description = "현재 사용자에게 등록된 활성 기기를 반환합니다.")
     @ApiResponses(
@@ -58,7 +59,7 @@ class DeviceController(private val deviceService: DeviceService) {
      * 기기 단건을 조회합니다.
      *
      * @param id 기기 UUID
-     * @return 기기 상세 정보 (device_key 마스킹)
+     * @return 기기 상세 정보 (device_key 미포함)
      */
     @Operation(summary = "기기 단건 조회", description = "ID로 특정 기기를 조회합니다.")
     @ApiResponses(

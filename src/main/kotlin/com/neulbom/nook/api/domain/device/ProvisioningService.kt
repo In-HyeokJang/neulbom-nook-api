@@ -83,7 +83,7 @@ class ProvisioningService(
      * @param userId  현재 로그인 사용자 ID
      * @param rawCode 입력된 claim code(하이픈·대소문자 무관)
      * @param name    기기 이름(선택, 미입력 시 기본값)
-     * @return 연결된 기기 정보 (device_key는 마스킹 — 사용자에게 raw 노출 금지)
+     * @return 연결된 기기 정보 (device_key 미포함 — 사용자에게 노출 금지)
      * @throws BusinessException 코드 없음(404) / 이미 사용됨(409) / 사용자 없음(404) / 기기 없음(404)
      */
     @Transactional
@@ -109,7 +109,7 @@ class ProvisioningService(
         provisioning.claimedDeviceId = device.id
 
         // 사용자에게 raw device_key를 노출하지 않는다(프로비저닝 모델의 핵심).
-        return DeviceResponse.from(device, maskKey = true)
+        return DeviceResponse.from(device)
     }
 
     /**

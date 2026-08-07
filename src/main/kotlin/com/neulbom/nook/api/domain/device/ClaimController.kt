@@ -27,7 +27,7 @@ class ClaimController(private val provisioningService: ProvisioningService) {
      * claim code로 기기를 현재 사용자에 연결합니다.
      *
      * @param request claim code + 선택 기기명
-     * @return 연결된 기기 정보 (device_key 마스킹)
+     * @return 연결된 기기 정보 (device_key 미포함)
      */
     @Operation(
         summary = "기기 등록(claim)",

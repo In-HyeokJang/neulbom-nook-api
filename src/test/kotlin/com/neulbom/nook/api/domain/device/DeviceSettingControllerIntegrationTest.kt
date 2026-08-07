@@ -1,6 +1,7 @@
 package com.neulbom.nook.api.domain.device
 
 import com.neulbom.nook.api.support.AbstractIntegrationTest
+import com.neulbom.nook.api.support.ScenarioIsolation
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
@@ -29,6 +30,7 @@ import org.springframework.web.context.WebApplicationContext
  * 6. isActive=false 로 스케줄 비활성화
  * 7. 유효성 오류 (waterIntervalMin = 0)
  */
+@ScenarioIsolation
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class DeviceSettingControllerIntegrationTest : AbstractIntegrationTest() {

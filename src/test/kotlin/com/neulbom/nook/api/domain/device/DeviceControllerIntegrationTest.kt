@@ -1,6 +1,7 @@
 package com.neulbom.nook.api.domain.device
 
 import com.neulbom.nook.api.support.AbstractIntegrationTest
+import com.neulbom.nook.api.support.ScenarioIsolation
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
@@ -32,6 +33,7 @@ import org.springframework.web.context.WebApplicationContext
  * 6. 빈 이름으로 기기 등록 — 400
  * 7. 존재하지 않는 기기 조회 — 404
  */
+@ScenarioIsolation
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class DeviceControllerIntegrationTest : AbstractIntegrationTest() {

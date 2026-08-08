@@ -67,6 +67,9 @@ X-Device-Key: {deviceKey}
 | `MQTT_PUBLISH_FAILED` | 503 | 브로커까지 명령을 넘기지 못함 |
 | `WATERING_COOLDOWN` | 429 | 수동 급수 쿨다운(10분) 중 |
 | `WATERING_DAILY_LIMIT` | 429 | 수동 급수 24시간 상한(180초 / 10회) 초과 |
+| `MALFORMED_REQUEST` | 400 | 요청 본문을 읽을 수 없음 (깨진 JSON·잘못된 인코딩·빈 본문·타입 불일치) |
+| `INVALID_PARAMETER` | 400 | 경로/쿼리 파라미터 타입 불일치 |
+| `MISSING_PARAMETER` | 400 | 필수 쿼리 파라미터 누락 |
 | `INVALID_TIME_RANGE` | 400 | 조회 시작이 종료보다 뒤 |
 | `TIME_RANGE_TOO_WIDE` | 400 | 조회 범위 초과 (raw 24시간 / 이력 366일) |
 | `INTERNAL_ERROR` | 500 | 서버 내부 오류 |

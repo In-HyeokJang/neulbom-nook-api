@@ -6,9 +6,12 @@ import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
@@ -48,6 +51,53 @@ class GlobalExceptionHandler {
         val message = e.bindingResult.fieldErrors.firstOrNull()?.defaultMessage ?: "유효하지 않은 요청입니다."
         log.debug("검증 실패: {}", message)
         return ResponseEntity.badRequest().body(ApiResponse.error("VALIDATION_ERROR", message))
+    }
+
+    /**
+     * 읽을 수 없는 요청 본문 → 400.
+     *
+     * 깨진 JSON, 잘못된 인코딩(UTF-8 이 아닌 바이트), 타입이 안 맞는 필드(`"duration":"오초"`),
+     * 아예 빈 본문이 여기로 온다. 핸들러가 없어서 지금까지는 전부 500 이었다.
+     *
+     * 500 은 "서버가 잘못했다"는 뜻이라 두 가지가 어긋난다. 클라이언트는 재시도하면
+     * 될 것처럼 받아들이는데 같은 본문을 다시 보내면 영원히 같은 결과이고, 서버 쪽에서는
+     * 남의 잘못이 에러 로그와 알림을 채워 진짜 장애를 가린다.
+     *
+     * 원인 메시지는 그대로 내보내지 않는다 — Jackson 예외 메시지에는 클래스 이름과
+     * 필드 경로가 담겨 내부 구조가 새어 나간다. 상세는 로그에만 남긴다.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException::class)
+    fun handleUnreadableBody(e: HttpMessageNotReadableException): ResponseEntity<ApiResponse<Nothing>> {
+        log.warn("요청 본문을 읽을 수 없음: {}", e.mostSpecificCause.message)
+        return ResponseEntity.badRequest().body(
+            ApiResponse.error("MALFORMED_REQUEST", "요청 형식이 올바르지 않습니다."),
+        )
+    }
+
+    /**
+     * 경로/쿼리 파라미터 타입 불일치 → 400.
+     *
+     * `/devices/abc`(UUID 자리에 문자열), `?from=어제` 같은 요청이다. 같은 이유로 500 이었다.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException::class)
+    fun handleTypeMismatch(e: MethodArgumentTypeMismatchException): ResponseEntity<ApiResponse<Nothing>> {
+        log.debug("파라미터 타입 불일치: name={}, value={}", e.name, e.value)
+        return ResponseEntity.badRequest().body(
+            ApiResponse.error("INVALID_PARAMETER", "'${e.name}' 값이 올바르지 않습니다."),
+        )
+    }
+
+    /**
+     * 필수 파라미터 누락 → 400.
+     *
+     * 센서 조회의 `from`/`to` 처럼 없으면 처리할 수 없는 값이 빠진 경우다.
+     */
+    @ExceptionHandler(MissingServletRequestParameterException::class)
+    fun handleMissingParameter(e: MissingServletRequestParameterException): ResponseEntity<ApiResponse<Nothing>> {
+        log.debug("필수 파라미터 누락: {}", e.parameterName)
+        return ResponseEntity.badRequest().body(
+            ApiResponse.error("MISSING_PARAMETER", "'${e.parameterName}' 값이 필요합니다."),
+        )
     }
 
     /**

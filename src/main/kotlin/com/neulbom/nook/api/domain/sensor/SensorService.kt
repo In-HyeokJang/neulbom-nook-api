@@ -6,6 +6,9 @@ import com.neulbom.nook.api.domain.sensor.dto.SensorHistoryPoint
 import com.neulbom.nook.api.domain.sensor.dto.SensorHistoryResponse
 import com.neulbom.nook.api.domain.sensor.dto.SensorPayload
 import com.neulbom.nook.api.global.exception.BusinessException
+import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Pageable
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -23,6 +26,8 @@ class SensorService(
     private val sensorHourlyRepository: SensorHourlyRepository,
     private val deviceRepository: DeviceRepository,
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     companion object {
         /** 이 임계값을 초과하면 raw 대신 시간별 집계 뷰(sensor_data_hourly)를 조회합니다. */
@@ -75,10 +80,13 @@ class SensorService(
      *
      * @param deviceId 기기 UUID
      * @param userId   요청 사용자 ID (소유권 검증용)
+     * 범위 상한은 24시간이다. 더 긴 구간은 `/sensor/history` 가 집계해서 준다 —
+     * 근거는 [SensorQueryLimits] 참고.
+     *
      * @param from     조회 시작 일시
      * @param to       조회 종료 일시
      * @return 센서 데이터 응답 목록 (최신순)
-     * @throws BusinessException 기기를 찾을 수 없거나 권한 없는 경우
+     * @throws BusinessException 기기 없음(404), 구간이 뒤집힘/너무 넓음(400)
      */
     fun findByDeviceAndTimeRange(
         deviceId: UUID,
@@ -90,8 +98,16 @@ class SensorService(
         // → findByIdAndUserId 단일 JPQL 쿼리로 소유권 검증 (N+1 방지)
         deviceRepository.findByIdAndUserId(deviceId, userId)
             ?: throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
+
+        SensorQueryLimits.validateRange(
+            from, to,
+            SensorQueryLimits.MAX_RAW_RANGE,
+            "더 긴 기간은 /sensor/history 를 사용해 주세요.",
+        )
+
         return sensorDataRepository
-            .findAllByDeviceIdAndTimeBetweenOrderByTimeDesc(deviceId, from, to)
+            .findAllByDeviceIdAndTimeBetweenOrderByTimeDesc(deviceId, from, to, pointLimit())
+            .also { warnIfTruncated(it.size, deviceId, "raw") }
             .map { SensorDataResponse.from(it) }
     }
 
@@ -117,18 +133,47 @@ class SensorService(
         deviceRepository.findByIdAndUserId(deviceId, userId)
             ?: throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
 
+        SensorQueryLimits.validateRange(
+            from, to,
+            SensorQueryLimits.MAX_HISTORY_RANGE,
+            "기간을 나눠서 조회해 주세요.",
+        )
+
         val useHourly = Duration.between(from, to) > HOURLY_THRESHOLD
 
         return if (useHourly) {
-            val data = sensorHourlyRepository
-                .findAllByDeviceIdAndBucketBetweenOrderByBucketDesc(deviceId, from, to)
+            val rows = sensorHourlyRepository
+                .findAllByDeviceIdAndBucketBetweenOrderByBucketDesc(deviceId, from, to, pointLimit())
+                .also { warnIfTruncated(it.size, deviceId, "hourly") }
+            val data = rows
                 .map { SensorHistoryPoint(it.bucket, it.avgTemperature, it.avgHumidity, it.avgSoilMoisture, it.avgLight, it.avgCo2) }
             SensorHistoryResponse(resolution = "hourly", data = data)
         } else {
-            val data = sensorDataRepository
-                .findAllByDeviceIdAndTimeBetweenOrderByTimeDesc(deviceId, from, to)
+            val rows = sensorDataRepository
+                .findAllByDeviceIdAndTimeBetweenOrderByTimeDesc(deviceId, from, to, pointLimit())
+                .also { warnIfTruncated(it.size, deviceId, "raw") }
+            val data = rows
                 .map { SensorHistoryPoint(it.time, it.temperature, it.humidity, it.soilMoisture, it.light, it.co2) }
             SensorHistoryResponse(resolution = "raw", data = data)
+        }
+    }
+
+    /** 가져올 행 수의 상한. 페이지를 나누려는 게 아니라 한 번에 읽을 양을 자르기 위한 것이다. */
+    private fun pointLimit(): Pageable = PageRequest.of(0, SensorQueryLimits.MAX_POINTS)
+
+    /**
+     * 상한에 걸려 잘렸으면 로그를 남긴다.
+     *
+     * 범위 상한을 지키면 정상 상황에서는 도달하지 않는 수치다(raw 24시간 ≈ 2,880점).
+     * 여기 걸렸다는 것은 전제가 깨졌다는 뜻이고, 그러면 응답은 조용히 일부만 담고 있다.
+     * 말없이 자르면 "데이터가 원래 그만큼"인 것처럼 보인다.
+     */
+    private fun warnIfTruncated(size: Int, deviceId: UUID, resolution: String) {
+        if (size >= SensorQueryLimits.MAX_POINTS) {
+            log.warn(
+                "센서 조회가 상한({})에서 잘렸습니다 — 응답이 구간 전체를 담고 있지 않습니다. deviceId={}, resolution={}",
+                SensorQueryLimits.MAX_POINTS, deviceId, resolution,
+            )
         }
     }
 }

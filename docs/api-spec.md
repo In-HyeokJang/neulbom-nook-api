@@ -67,6 +67,8 @@ X-Device-Key: {deviceKey}
 | `MQTT_PUBLISH_FAILED` | 503 | 브로커까지 명령을 넘기지 못함 |
 | `WATERING_COOLDOWN` | 429 | 수동 급수 쿨다운(10분) 중 |
 | `WATERING_DAILY_LIMIT` | 429 | 수동 급수 24시간 상한(180초 / 10회) 초과 |
+| `INVALID_TIME_RANGE` | 400 | 조회 시작이 종료보다 뒤 |
+| `TIME_RANGE_TOO_WIDE` | 400 | 조회 범위 초과 (raw 24시간 / 이력 366일) |
 | `INTERNAL_ERROR` | 500 | 서버 내부 오류 |
 
 ---
@@ -423,6 +425,12 @@ MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 명령을 발행합니다.
 |----------|------|------|------|
 | `from` | ISO-8601 | O | 시작 일시 (`2026-06-17T00:00:00+09:00`) |
 | `to` | ISO-8601 | O | 종료 일시 |
+
+> **범위 상한 24시간.** 원본 데이터는 기기당 30초에 한 건씩 쌓이므로, 상한이 없으면
+> 날짜 하나를 잘못 적는 것만으로 수백만 행이 응답에 실린다. 더 긴 기간은
+> `/sensor/history` 가 시간별로 집계해서 준다(최대 366일).
+>
+> **오류**: `400 INVALID_TIME_RANGE`(시작이 종료보다 뒤), `400 TIME_RANGE_TOO_WIDE`(범위 초과)
 
 **응답 200 OK** (최신순 정렬)
 ```json

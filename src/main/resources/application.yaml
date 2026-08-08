@@ -33,6 +33,15 @@ app:
   password-reset:
     base-url: ${PASSWORD_RESET_BASE_URL:http://localhost:5173/reset-password}
 
+# 만료 토큰 정리 배치 (ExpiredTokenCleaner)
+auth:
+  token-cleanup:
+    # 매일 새벽 4시. 실시간성이 필요한 일이 아니다.
+    cron: ${TOKEN_CLEANUP_CRON:0 0 4 * * *}
+    # 만료·사용된 재설정 토큰을 이 기간 동안은 남겨 둔다 — "이미 사용된 링크"와
+    # "없는 링크"는 사용자에게 다른 안내라서, 바로 지우면 안내가 나빠진다.
+    reset-token-retention-days: ${RESET_TOKEN_RETENTION_DAYS:7}
+
 management:
   endpoints:
     web:

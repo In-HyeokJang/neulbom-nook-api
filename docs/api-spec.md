@@ -59,11 +59,14 @@ X-Device-Key: {deviceKey}
 | `INVALID_CREDENTIALS` | 401 | 이메일 또는 비밀번호 불일치 |
 | `INVALID_TOKEN` | 401 | 유효하지 않은 Refresh 토큰 |
 | `TOKEN_EXPIRED` | 401 | 만료된 Refresh 토큰 |
-| `RATE_LIMIT_EXCEEDED` | 429 | 로그인 시도 횟수 초과 (IP 기준 15분 내 5회) |
+| `RATE_LIMIT_EXCEEDED` | 429 | IP 기준 요청 횟수 초과 (아래 *레이트리밋* 표 참고) |
 | `DEVICE_NOT_FOUND` | 404 | 기기를 찾을 수 없거나 권한 없음 |
 | `SETTING_NOT_FOUND` | 404 | 기기 설정을 찾을 수 없음 |
 | `USER_NOT_FOUND` | 404 | 사용자를 찾을 수 없음 |
 | `MQTT_DISABLED` | 503 | MQTT 서비스 비활성화 상태 |
+| `MQTT_PUBLISH_FAILED` | 503 | 브로커까지 명령을 넘기지 못함 |
+| `WATERING_COOLDOWN` | 429 | 수동 급수 쿨다운(10분) 중 |
+| `WATERING_DAILY_LIMIT` | 429 | 수동 급수 24시간 상한(180초 / 10회) 초과 |
 | `INTERNAL_ERROR` | 500 | 서버 내부 오류 |
 
 ---
@@ -110,6 +113,25 @@ X-Device-Key: {deviceKey}
 
 인증 불필요.  
 ⚠️ IP 기준 **15분 내 5회** 초과 시 `429 RATE_LIMIT_EXCEEDED` 반환.
+
+### 레이트리밋
+
+IP 기준 슬라이딩 윈도우다. 규칙마다 통이 따로라 한쪽이 막혀도 다른 쪽은 영향을 받지 않는다.
+실제 IP는 `X-Forwarded-For`의 **마지막** 값에서 얻는다 — 앞쪽 값은 요청자가 위조할 수 있다.
+
+| 규칙 | 대상 | 상한 |
+|---|---|---|
+| login | `POST /auth/login` | 15분 5회 |
+| verify-password | `POST /auth/verify-password` | 15분 5회 |
+| find-email | `POST /auth/find-email` | 15분 5회 |
+| reset-request | `POST /auth/password/reset-request` | 15분 5회 |
+| password-reset | `POST /auth/password/reset` | 15분 10회 |
+| claim | `POST /devices/claim` | 15분 10회 |
+| availability | `GET /auth/check-email`, `GET /auth/check-nickname` | 15분 40회 |
+| command | `POST /devices/{id}/command` | 15분 60회 |
+
+> 급수(`water`) 명령에는 이와 별개로 기기 단위 상한이 걸린다 — 쿨다운 10분,
+> 직전 24시간 누적 180초·10회. 근거는 `WateringLimits` 참고.
 
 **요청**
 ```json

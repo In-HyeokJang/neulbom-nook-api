@@ -46,13 +46,19 @@ info:
     description: Nook(늘봄) 가정용 화분 IoT 제어 API
     version: 0.0.1
 
-# Rate Limiting 기본값 — 로그인 브루트포스 방지
+# Rate Limiting — 브루트포스·계정열거·메일폭탄 방지
+# 규칙 목록은 RateLimitFilter.rules 에 있다. 여기서 조정하는 것은 로그인 계열 상한과
+# 프록시 신뢰 홉 수뿐이고, 나머지 규칙은 코드에 상수로 둔다(운영 중 조정할 값이 아니다).
 # 테스트 프로파일: application-test.yaml 에서 enabled: false 로 비활성화
 rate-limit:
+  enabled: true
   login:
-    enabled: true
-    capacity: 5          # 허용 횟수
-    refill-minutes: 15   # 리필 주기 (분)
+    capacity: 5          # 허용 횟수 (login / verify-password 공용)
+    refill-minutes: 15   # 윈도우 길이 (분)
+  # 우리 앞의 신뢰 프록시 홉 수. Caddy 하나뿐이라 1.
+  # 이 값이 실제 구성보다 크면 위조된 X-Forwarded-For 값을 실제 IP로 오인한다.
+  trusted-proxy-count: ${RATE_LIMIT_TRUSTED_PROXY_COUNT:1}
+  eviction-interval-ms: 300000
 
 # 기기 오프라인 감지 — LWT 통보가 오지 않는 경우(브로커 재시작 등)의 백스톱.
 # 펌웨어 센서 전송 주기가 30초이므로 3분은 여섯 번 연속으로 빠진 것이다.

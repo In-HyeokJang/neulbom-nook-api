@@ -1,5 +1,6 @@
 package com.neulbom.nook.api.global.filter
 
+import com.neulbom.nook.api.global.web.ClientIpResolver
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -20,7 +21,11 @@ class RateLimitFilterTest {
     @BeforeEach
     fun setUp() {
         // login 계열은 capacity=2 로 빠르게 한계에 도달시킨다. 나머지 규칙 상한은 코드 상수.
-        filter = RateLimitFilter(loginCapacity = 2, loginWindowMinutes = 15L, trustedProxyCount = 1)
+        filter = RateLimitFilter(
+            loginCapacity = 2,
+            loginWindowMinutes = 15L,
+            clientIpResolver = ClientIpResolver(trustedProxyCount = 1),
+        )
     }
 
     private fun request(

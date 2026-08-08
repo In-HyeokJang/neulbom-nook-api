@@ -1,5 +1,6 @@
 package com.neulbom.nook.api.global.filter
 
+import com.neulbom.nook.api.global.web.ClientIpResolver
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -42,11 +43,13 @@ class RateLimitFilter(
     @Value("\${rate-limit.login.refill-minutes:15}") private val loginWindowMinutes: Long,
 
     /**
-     * 우리 앞에 있는 **신뢰할 수 있는** 프록시 홉 수.
+     * 실제 클라이언트 IP 판별.
      *
-     * 지금 구성은 Caddy 하나뿐이라 1이다. 이 값이 왜 필요한지는 [resolveClientIp] 참고.
+     * `X-Forwarded-For` 를 그대로 믿으면 매 요청 다른 값을 넣는 것만으로 IP 기준 제한이
+     * 통째로 무력화된다. 그 판별 규칙은 감사 로그(API-12)와 똑같아야 하므로 한곳에 둔다 —
+     * 두 벌로 두면 한쪽만 고쳐질 때 "제한은 막는데 로그에는 다른 IP가 남는" 상태가 된다.
      */
-    @Value("\${rate-limit.trusted-proxy-count:1}") private val trustedProxyCount: Int,
+    private val clientIpResolver: ClientIpResolver,
 ) : OncePerRequestFilter() {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -95,7 +98,7 @@ class RateLimitFilter(
     ) {
         val rule = rules.firstOrNull { it.method == request.method && it.matchesPath(request.requestURI) }
         if (rule != null) {
-            val ip = resolveClientIp(request)
+            val ip = clientIpResolver.resolve(request)
             if (isRateLimited("${rule.name}|$ip", rule.capacity, rule.windowMinutes * 60_000L)) {
                 log.info("레이트리밋 초과 — rule={}, ip={}", rule.name, ip)
                 writeTooManyRequests(response, rule)
@@ -159,26 +162,6 @@ class RateLimitFilter(
         response.writer.write(
             """{"success":false,"error":{"code":"RATE_LIMIT_EXCEEDED","message":"${rule.messageFor()}"}}""",
         )
-    }
-
-    /**
-     * 클라이언트 실제 IP.
-     *
-     * `X-Forwarded-For` 를 **그대로 믿으면 안 된다.** 이 헤더는 요청자가 마음대로 채워
-     * 보낼 수 있어서, 매 요청 다른 값을 넣으면 IP 기준 제한이 통째로 무력화된다.
-     * 예전 구현은 맨 앞 값을 썼는데, 맨 앞은 바로 그 "요청자가 적어 넣은 값"이다.
-     *
-     * 프록시는 헤더 **오른쪽에** 자기가 실제로 본 주소를 덧붙인다. 그래서 신뢰할 수 있는
-     * 홉이 하나(Caddy)면 마지막 값이 진짜다. 요청자가 `1.2.3.4` 를 위조해 보내도
-     * Caddy 를 지나면 `1.2.3.4, <진짜IP>` 가 되고, 우리는 뒤엣것을 본다.
-     *
-     * 헤더가 없거나 홉 수가 모자라면 소켓 주소로 떨어진다 — 위조할 수 없는 값이다.
-     */
-    private fun resolveClientIp(request: HttpServletRequest): String {
-        val header = request.getHeader("X-Forwarded-For") ?: return request.remoteAddr
-        val hops = header.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val index = hops.size - trustedProxyCount
-        return if (index in hops.indices) hops[index] else request.remoteAddr
     }
 
     /**

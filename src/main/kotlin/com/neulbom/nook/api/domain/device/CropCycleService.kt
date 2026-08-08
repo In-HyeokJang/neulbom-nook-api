@@ -4,6 +4,7 @@ import com.neulbom.nook.api.domain.device.dto.CropCycleResponse
 import com.neulbom.nook.api.domain.device.dto.CropCycleStartRequest
 import com.neulbom.nook.api.global.exception.BusinessException
 import com.neulbom.nook.api.global.scheduler.DynamicSchedulerService
+import com.neulbom.nook.api.global.transaction.AfterCommit
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -77,7 +78,8 @@ class CropCycleService(
                 isActive = request.isActive,
             ),
         )
-        dynamicSchedulerService.register(deviceId, setting)   // isActive=false면 내부에서 cancel
+        // 커밋 후에 건다 — 롤백되면 저장 안 된 작물 설정으로 물이 나가게 된다.
+        AfterCommit.execute { dynamicSchedulerService.register(deviceId, setting) } // isActive=false면 내부에서 cancel
 
         return CropCycleResponse.from(cycle)
     }
@@ -104,7 +106,9 @@ class CropCycleService(
         // DeviceSetting 도 함께 끈다. 여기서 안 끄면 앱 재시작 시 restoreSchedulers 가
         // isActive=true 인 옛 설정을 보고 수확한 작물의 스케줄을 되살린다.
         deviceSettingRepository.findByDeviceId(deviceId)?.isActive = false
-        dynamicSchedulerService.cancel(deviceId)
+        // 취소도 커밋 후다. 먼저 취소해 두면 롤백된 뒤에도 취소는 그대로 남아,
+        // 수확되지 않은 작물에 서버 재시작 전까지 물이 나가지 않는다.
+        AfterCommit.execute { dynamicSchedulerService.cancel(deviceId) }
 
         return CropCycleResponse.from(cycle)
     }

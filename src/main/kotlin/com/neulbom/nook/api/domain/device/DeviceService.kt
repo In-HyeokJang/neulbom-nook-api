@@ -8,6 +8,7 @@ import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
 import com.neulbom.nook.api.global.mqtt.MqttPublisher
 import com.neulbom.nook.api.global.scheduler.DynamicSchedulerService
+import com.neulbom.nook.api.global.transaction.AfterCommit
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -89,7 +90,9 @@ class DeviceService(
         val device = deviceRepository.findByIdAndUserId(id, userId)
             ?: throw BusinessException("DEVICE_NOT_FOUND", "기기를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
         device.isActive = false
-        dynamicSchedulerService.cancel(device.id!!)
+        // 삭제가 롤백되면 기기는 살아 있는데 스케줄만 사라진 상태가 된다. 커밋 후에 취소한다.
+        val deviceId = device.id!!
+        AfterCommit.execute { dynamicSchedulerService.cancel(deviceId) }
     }
 
     /**
@@ -230,10 +233,12 @@ class DeviceService(
     @Transactional
     fun deactivateAllByUserId(userId: UUID) {
         val devices = deviceRepository.findAllByUserIdAndIsActiveTrue(userId)
-        devices.forEach { device ->
-            device.isActive = false
-            dynamicSchedulerService.cancel(device.id!!)
-        }
+        devices.forEach { device -> device.isActive = false }
+
+        // 탈퇴는 뒤에 다른 검증이 더 있다(관리자는 탈퇴 불가 등). 그 검증에 걸려 롤백되면
+        // 계정은 멀쩡한데 급수만 멈춘 상태가 된다. 커밋된 뒤에 취소한다.
+        val deviceIds = devices.map { it.id!! }
+        AfterCommit.execute { deviceIds.forEach(dynamicSchedulerService::cancel) }
     }
 
     /**

@@ -8,6 +8,7 @@ import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
 import com.neulbom.nook.api.global.jwt.JwtProperties
 import com.neulbom.nook.api.global.jwt.JwtTokenProvider
+import com.neulbom.nook.api.global.transaction.AfterCommit
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
@@ -215,7 +216,11 @@ class AuthService(
                 expiresAt = now.plusMinutes(RESET_TOKEN_TTL_MINUTES),
             ),
         )
-        passwordResetSender.send(user.email, rawToken)
+        // 커밋 후에 보낸다. 지금 보내면 뒤에서 롤백됐을 때 토큰은 DB 에 없는데 메일은 이미
+        // 나간 상태가 된다. 사용자는 링크를 누르고 "만료된 링크입니다"를 보게 되는데,
+        // 방금 받은 메일이라 무엇이 잘못됐는지 짐작할 방법이 없다.
+        val email = user.email
+        AfterCommit.execute { passwordResetSender.send(email, rawToken) }
     }
 
     /**

@@ -25,7 +25,12 @@ class InternalMqttAuthControllerTest {
 
     @BeforeEach
     fun setUp() {
-        controller = InternalMqttAuthController(deviceRepository, "secret-token")
+        controller = InternalMqttAuthController(
+            deviceRepository,
+            internalToken = "secret-token",
+            backendUsername = "nook-api",
+            backendPassword = "backend-secret",
+        )
     }
 
     /** val id 필드에 reflection으로 UUID를 주입한다(ProvisioningServiceTest.injectId와 동일). */
@@ -100,5 +105,39 @@ class InternalMqttAuthControllerTest {
             controller.auth("wrong", MqttAuthRequest("c", "any", "key123"))
         }
         assertEquals("INTERNAL_TOKEN_MISMATCH", ex.errorCode)
+    }
+
+    // ── 백엔드 자신의 접속 (API-16) ────────────────────────────────────────
+
+    @Test
+    fun `auth allows nook-api 자신의 계정`() {
+        // 예전에는 이 계정을 EMQX 대시보드에 손으로 등록해야 했다. 그 단계를 빠뜨린 채
+        // 익명 접속만 막으면 백엔드 구독이 끊겨 센서 수신이 통째로 멈춘다.
+        val res = controller.auth("secret-token", MqttAuthRequest("nook-api-prod", "nook-api", "backend-secret"))
+
+        assertEquals("allow", res.result)
+    }
+
+    @Test
+    fun `auth denies 백엔드 계정명에 잘못된 비밀번호`() {
+        val res = controller.auth("secret-token", MqttAuthRequest("nook-api-prod", "nook-api", "wrong"))
+
+        assertEquals("deny", res.result)
+    }
+
+    @Test
+    fun `백엔드 계정이 설정되지 않았으면 그 경로는 열리지 않는다`() {
+        // 빈 문자열끼리 우연히 맞아떨어져 아무나 통과하는 일이 없어야 한다
+        val noBackend = InternalMqttAuthController(
+            deviceRepository,
+            internalToken = "secret-token",
+            backendUsername = "",
+            backendPassword = "",
+        )
+        `when`(deviceRepository.findByDeviceKey("")).thenReturn(null)
+
+        val res = noBackend.auth("secret-token", MqttAuthRequest("c", "", ""))
+
+        assertEquals("deny", res.result)
     }
 }

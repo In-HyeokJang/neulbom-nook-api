@@ -196,9 +196,73 @@ mosquitto_pub -h <ec2> -p 1883 -t "nook/x/sensor" -m 'x'
 추가로 EMQX 대시보드의 **Monitoring/Logs**에서 각 시도에 대한 인증/인가 로그를
 같이 확인하면 원인 파악이 쉽다.
 
-## 커밋
+---
+
+## 6) 설정 파일로 적용하기 (API-16)
+
+위 1)~4)는 대시보드에서 사람이 클릭해 넣는 절차다. 그 설정은 레포에 남지 않아서,
+서버를 새로 세우면 아무도 정확한 값을 기억하지 못하고 누가 언제 무엇을 바꿨는지도
+알 수 없다. 그래서 같은 내용을 파일로 옮겨 뒀다.
+
+| 파일 | 내용 |
+|---|---|
+| `deploy/emqx/emqx.conf` | 인증 소스(HTTP 위임) + 인가 소스(파일 ACL) + `no_match = deny` |
+| `deploy/emqx/acl.conf` | nook-api 전체 허용 / 기기별 `nook/${username}/#` / 나머지 거부 |
+
+### 달라진 점 — 백엔드 계정을 손으로 등록하지 않는다
+
+4번에서 nook-api 자신의 계정을 EMQX Built-in Database 에 따로 등록하라고 했는데,
+그 단계가 없어졌다. `POST /internal/mqtt/auth` 가 기기뿐 아니라 **백엔드 자신의
+계정(`MQTT_USERNAME` / `MQTT_PASSWORD`)도 함께 인증**하도록 바뀌었다.
+
+이 단계를 빠뜨린 채 익명 접속만 차단하면 백엔드 구독이 끊겨 센서 수신이 전면
+중단되는데, 그 실수를 아예 할 수 없게 만든 것이다. Built-in Database 인증 소스는
+이제 필요 없으므로, 이미 만들어 뒀다면 지워도 된다.
+
+### 적용 전 채워 넣을 값
+
+`emqx.conf` 안의 `REPLACE-WITH-...` 두 곳을 실제 값으로 바꾼다. 이 파일에 실제 값을
+적어 커밋하지 않는다 — 서버에서 채워 넣거나 배포 시 주입한다.
+
+| 자리 | 값 |
+|---|---|
+| `url` | `https://<api-host>/internal/mqtt/auth` |
+| `X-Internal-Token` | 백엔드 `.env` 의 `INTERNAL_MQTT_TOKEN` 과 같은 값 |
+
+`acl.conf` 의 `{username, "nook-api"}` 는 배포 환경의 `MQTT_USERNAME` 값이어야 한다.
+다르면 백엔드가 `nook/#` 을 구독하지 못한다.
+
+### 적용 순서
+
+⚠️ **아직 `docker-compose.ec2.yml` 에 마운트돼 있지 않다.** 잘못된 설정 파일은 브로커를
+아예 못 뜨게 만들고, 그러면 급수 명령과 센서 수신이 동시에 멈춘다. 반드시 아래 순서로.
 
 ```bash
-git add docs/emqx-auth-setup.md
-git commit -m "docs(mqtt): EMQX 익명금지+HTTP 인증위임+ACL 설정 런북"
+# 1. 현재 설정을 먼저 백업한다 (되돌릴 수 있어야 시작할 수 있다)
+docker compose exec emqx tar czf - /opt/emqx/etc > emqx-etc-backup-$(date +%F).tgz
+
+# 2. 파일을 컨테이너 안에 올려 두고 문법만 먼저 검사한다 (아직 재시작하지 않는다)
+docker compose cp deploy/emqx/emqx.conf emqx:/tmp/emqx.conf
+docker compose cp deploy/emqx/acl.conf  emqx:/tmp/acl.conf
+docker compose exec emqx emqx ctl conf load /tmp/emqx.conf
+
+# 3. 문법이 통과하면 docker-compose.ec2.yml 의 emqx 서비스에 볼륨을 추가한다
+#      - ./emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro
+#      - ./emqx/acl.conf:/opt/emqx/etc/acl.conf:ro
+#    (EC2의 배포 디렉터리 기준 상대경로다 — 파일을 그쪽으로 함께 복사할 것)
+
+# 4. EMQX 만 재시작한다. API/DB 는 건드리지 않는다.
+docker compose up -d --force-recreate emqx
+
+# 5. 5)번 검증을 전부 다시 돌린다. 특히 백엔드 구독이 살아 있는지 먼저 본다.
+docker compose logs --tail=50 nook-api | grep -i mqtt
 ```
+
+5번에서 백엔드 구독이 끊겼거나 기기가 붙지 못하면, 볼륨 설정을 빼고 다시 재시작한 뒤
+1번 백업으로 되돌린다.
+
+### 남은 수동 단계
+
+대시보드 관리자 비밀번호(`EMQX_DASHBOARD__DEFAULT_PASSWORD`)와 위 `REPLACE-WITH-...`
+값은 여전히 사람이 넣는다. 비밀값은 레포에 두지 않는다는 원칙 때문이고, 이건 없앨 수
+있는 수동 단계가 아니다.

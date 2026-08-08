@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.OffsetDateTime
 import java.util.UUID
 
 interface DeviceRepository : JpaRepository<Device, UUID> {
@@ -38,6 +39,26 @@ interface DeviceRepository : JpaRepository<Device, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM Device d WHERE d.id = :id AND d.user.id = :userId AND d.isActive = true")
     fun findByIdAndUserIdForUpdate(@Param("id") id: UUID, @Param("userId") userId: UUID): Device?
+
+    /**
+     * [threshold] 이후로 소식이 없는 ONLINE 기기를 OFFLINE 으로 내립니다.
+     *
+     * `lastSeenAt` 이 null 인데 ONLINE 인 기기도 함께 내린다 — 정상 흐름에서는 나올 수 없는
+     * 조합이라 데이터가 어긋난 상태이고, 그대로 두면 영원히 ONLINE 으로 남는다.
+     *
+     * @return 상태가 바뀐 기기 수
+     */
+    // flush: 아직 안 나간 변경이 있으면 먼저 내보내야 이 UPDATE 가 그 행까지 본다.
+    // clear: 벌크 UPDATE 는 영속성 컨텍스트를 우회하므로, 안 비우면 이후 조회가 옛 상태를 준다.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+        """
+        UPDATE Device d SET d.status = 'OFFLINE'
+        WHERE d.isActive = true AND d.status = 'ONLINE'
+          AND (d.lastSeenAt IS NULL OR d.lastSeenAt < :threshold)
+        """,
+    )
+    fun markStaleDevicesOffline(@Param("threshold") threshold: OffsetDateTime): Int
 
     /** 회원 탈퇴 시 해당 사용자의 모든 활성 기기를 비활성화합니다. */
     @Modifying

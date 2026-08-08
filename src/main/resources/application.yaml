@@ -54,5 +54,11 @@ rate-limit:
     capacity: 5          # 허용 횟수
     refill-minutes: 15   # 리필 주기 (분)
 
+# 기기 오프라인 감지 — LWT 통보가 오지 않는 경우(브로커 재시작 등)의 백스톱.
+# 펌웨어 센서 전송 주기가 30초이므로 3분은 여섯 번 연속으로 빠진 것이다.
+device:
+  offline-threshold-minutes: ${DEVICE_OFFLINE_THRESHOLD_MIN:3}
+  offline-scan-interval-ms: ${DEVICE_OFFLINE_SCAN_INTERVAL_MS:60000}
+
 internal:
   mqtt-token: ${INTERNAL_MQTT_TOKEN:}

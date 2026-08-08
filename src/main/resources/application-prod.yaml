@@ -11,7 +11,9 @@ spring:
     show-sql: false
   flyway:
     enabled: true
-    # prod: db/migration/dev (V99 샘플 데이터) 제외 — 운영 서버에 데모 계정 생성 방지
+    # 샘플 데이터(db/sample)는 여기 없다 — dev 프로파일에서만 더한다.
+    # (예전 주석은 "db/migration/dev 는 제외된다"고 했지만 Flyway 는 재귀적으로 훑기 때문에
+    #  실제로는 포함됐다. 그래서 샘플을 db/migration 밖으로 옮겼다.)
     locations: classpath:db/migration
     out-of-order: true
 

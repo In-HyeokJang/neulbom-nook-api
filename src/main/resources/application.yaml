@@ -3,6 +3,15 @@ spring:
     name: nook-api
   profiles:
     active: dev
+  flyway:
+    # 기본값은 운영 마이그레이션만. 샘플 데이터(db/sample)는 로컬 application-dev.yaml 이
+    # 직접 더할 때만 들어간다(application-dev.yaml.example 참고).
+    #
+    # 여기에 db/sample 을 넣거나 샘플을 db/migration 아래로 되돌리면 안 된다 —
+    # Flyway 는 location 을 **재귀적으로** 훑기 때문에, 예전처럼 db/migration/dev/ 에 두면
+    # "prod 는 locations 로 제외됨"이 성립하지 않는다. 실제로 그래서 비밀번호가 공개된
+    # 데모 계정이 운영 DB에도 만들어졌다.
+    locations: classpath:db/migration
   # 메일(SMTP) — 제공자 무관. Gmail 기본값이며 host/username/password 환경변수만 바꾸면 SES/Resend 등으로 전환.
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}

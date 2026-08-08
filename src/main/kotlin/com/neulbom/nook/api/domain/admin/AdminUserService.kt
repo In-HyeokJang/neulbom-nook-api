@@ -103,8 +103,16 @@ class AdminUserService(
                 HttpStatus.CONFLICT,
             )
         }
-        authService.issuePasswordResetLink(target)
         refreshTokenRepository.deleteAllByUserId(targetId) // 기존 세션 무효화
+
+        // 발송을 마지막에 둔다. 실패하면 MailDeliveryException 이 올라가 이 트랜잭션이
+        // 통째로 롤백되고 관리자는 502 를 받는다 — "메일 보냈습니다"라고 해 놓고 실제로는
+        // 안 간 상태(그래서 사용자가 오지 않는 메일을 기다리는 상태)를 만들지 않기 위해서다.
+        // 롤백되면 아무 일도 없었던 것이 되므로 관리자는 그대로 다시 누르면 된다.
+        authService.issuePasswordResetLinkNow(target)
+
+        // 감사 기록은 발송이 실제로 된 뒤에 남긴다. 앞에 두면 나가지 않은 메일이
+        // "보냈음"으로 기록된다. (이 기록은 REQUIRES_NEW 라 롤백돼도 살아남는다.)
         adminAuditService.record(
             adminId = actorId, adminEmail = actor.email,
             action = AuditAction.USER_PASSWORD_RESET, targetType = "USER", targetId = targetId,

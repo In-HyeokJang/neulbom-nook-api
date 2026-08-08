@@ -1,5 +1,6 @@
 package com.neulbom.nook.api.global.exception
 
+import com.neulbom.nook.api.domain.auth.MailDeliveryException
 import com.neulbom.nook.api.global.mqtt.MqttPublishException
 import com.neulbom.nook.api.global.response.ApiResponse
 import org.slf4j.LoggerFactory
@@ -51,6 +52,26 @@ class GlobalExceptionHandler {
         val message = e.bindingResult.fieldErrors.firstOrNull()?.defaultMessage ?: "유효하지 않은 요청입니다."
         log.debug("검증 실패: {}", message)
         return ResponseEntity.badRequest().body(ApiResponse.error("VALIDATION_ERROR", message))
+    }
+
+    /**
+     * 메일 발송 실패 → 502.
+     *
+     * 관리자 강제 초기화에서만 여기까지 온다. 공개 재설정 요청은 계정 존재 노출을 막으려고
+     * 실패를 삼키므로(성공/실패 응답이 같아야 한다) 이 경로를 타지 않는다.
+     *
+     * 502 인 이유: 우리 서버는 제 할 일을 했고 바깥(SMTP)이 응답하지 않은 것이다.
+     * 관리자가 "서버가 고장났나"가 아니라 "메일 설정을 봐야겠다"로 읽어야 한다.
+     */
+    @ExceptionHandler(MailDeliveryException::class)
+    fun handleMailDeliveryException(e: MailDeliveryException): ResponseEntity<ApiResponse<Nothing>> {
+        log.error("메일 발송 실패 — 502 반환. to={}", e.recipient, e)
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(
+            ApiResponse.error(
+                "MAIL_DELIVERY_FAILED",
+                "메일을 보내지 못했습니다. 재설정 링크는 발급되지 않았으니 잠시 후 다시 시도해 주세요.",
+            ),
+        )
     }
 
     /**

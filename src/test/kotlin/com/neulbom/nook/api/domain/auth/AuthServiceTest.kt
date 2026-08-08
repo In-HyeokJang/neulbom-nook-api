@@ -188,6 +188,48 @@ class AuthServiceTest {
     }
 
     /** 테스트용 사용자. id가 필요한 경로가 있어 리플렉션으로 채운다. */
+    // ── 메일 발송 실패 처리 (API-19) ───────────────────────────────────────
+
+    @Test
+    fun `공개 재설정 요청은 메일 발송이 실패해도 조용히 성공한다`() {
+        // 성공과 실패의 응답이 달라지는 순간, 이 엔드포인트는 "이 이메일로 가입한 사람이
+        // 있는가"를 알려주는 조회기가 된다.
+        val target = user(email = "quiet@test.com")
+        `when`(userRepository.findByEmailAndIsDeletedFalse("quiet@test.com")).thenReturn(target)
+        org.mockito.Mockito.doThrow(MailDeliveryException("quiet@test.com"))
+            .`when`(passwordResetSender).send(anyString(), anyString())
+
+        // 예외가 밖으로 나오면 안 된다
+        authService.requestPasswordReset("quiet@test.com")
+
+        // 시도는 했다 — 실패를 삼킨 것이지 보내지 않은 게 아니다
+        verify(passwordResetSender).send(anyString(), anyString())
+    }
+
+    @Test
+    fun `관리자 경로는 메일 발송 실패를 그대로 올린다`() {
+        // 관리자는 대상 계정이 있다는 걸 이미 알고 누른 것이라 숨길 게 없다. 여기서 삼키면
+        // 화면에 "발송 완료"가 뜨고, 관리자는 그 말을 사용자에게 전달하고, 사용자는
+        // 오지 않는 메일을 기다린다.
+        val target = user(email = "admin-target@test.com")
+        org.mockito.Mockito.doThrow(MailDeliveryException("admin-target@test.com"))
+            .`when`(passwordResetSender).send(anyString(), anyString())
+
+        assertThrows(MailDeliveryException::class.java) {
+            authService.issuePasswordResetLinkNow(target)
+        }
+    }
+
+    @Test
+    fun `관리자 경로는 성공하면 토큰을 발급하고 메일을 보낸다`() {
+        val target = user(email = "admin-ok@test.com")
+
+        authService.issuePasswordResetLinkNow(target)
+
+        verify(passwordResetTokenRepository).save(any())
+        verify(passwordResetSender).send(anyString(), anyString())
+    }
+
     private fun user(email: String, id: UUID = UUID.randomUUID()): User {
         val u = User(email = email, passwordHash = passwordEncoder.encode("password1")!!, nickname = "tester")
         User::class.java.getDeclaredField("id").apply { isAccessible = true }.set(u, id)

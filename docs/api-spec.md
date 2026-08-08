@@ -65,6 +65,7 @@ X-Device-Key: {deviceKey}
 | `USER_NOT_FOUND` | 404 | 사용자를 찾을 수 없음 |
 | `MQTT_DISABLED` | 503 | MQTT 서비스 비활성화 상태 |
 | `MQTT_PUBLISH_FAILED` | 503 | 브로커까지 명령을 넘기지 못함 |
+| `MAIL_DELIVERY_FAILED` | 502 | 메일 발송 실패 (관리자 강제 초기화 경로만 — 공개 재설정 요청은 계정 존재 노출 방지로 항상 성공 응답) |
 | `WATERING_COOLDOWN` | 429 | 수동 급수 쿨다운(10분) 중 |
 | `WATERING_DAILY_LIMIT` | 429 | 수동 급수 24시간 상한(180초 / 10회) 초과 |
 | `MALFORMED_REQUEST` | 400 | 요청 본문을 읽을 수 없음 (깨진 JSON·잘못된 인코딩·빈 본문·타입 불일치) |

@@ -204,6 +204,46 @@ class AuthService(
      * @param user 이미 조회된 대상 사용자
      */
     fun issuePasswordResetLink(user: User) {
+        val (email, rawToken) = issueResetToken(user)
+
+        // 커밋 후에 보낸다. 지금 보내면 뒤에서 롤백됐을 때 토큰은 DB 에 없는데 메일은 이미
+        // 나간 상태가 된다. 사용자는 링크를 누르고 "만료된 링크입니다"를 보게 되는데,
+        // 방금 받은 메일이라 무엇이 잘못됐는지 짐작할 방법이 없다.
+        //
+        // 발송 실패는 여기서 삼킨다. 이 경로는 로그인 화면의 "비밀번호를 잊으셨나요"라
+        // 성공과 실패의 응답이 달라지는 순간 "이 이메일로 가입한 사람이 있는가"를 알려주는
+        // 조회기가 된다. 원인은 로그에만 남긴다.
+        AfterCommit.execute {
+            runCatching { passwordResetSender.send(email, rawToken) }
+                .onFailure { log.error("재설정 메일 발송 실패(공개 경로 — 응답은 성공으로 유지). to={}", email, it) }
+        }
+    }
+
+    /**
+     * 재설정 링크를 **지금 발송하고, 실패하면 알린다.** 관리자 강제 초기화 전용.
+     *
+     * 공개 경로와 다른 점은 딱 하나 — 발송 실패를 삼키지 않는다. 관리자는 대상 계정이
+     * 있다는 걸 이미 알고 누른 것이라 숨길 게 없고, 오히려 실패를 모르면 안 된다.
+     * "메일 발송 완료"를 보고 그대로 사용자에게 전달하면, 사용자는 오지 않는 메일을
+     * 기다리게 되고 아무도 무엇이 잘못됐는지 모른다.
+     *
+     * 커밋 전에 보내는 것도 의도적이다. 실패가 호출자의 트랜잭션을 되돌려야
+     * "받지도 못한 링크의 토큰"이 DB에 남지 않는다. 호출자는 이 호출을 **마지막에** 둬서,
+     * 발송 후에 실패할 수 있는 구간을 최대한 줄인다.
+     *
+     * @throws MailDeliveryException 발송 실패
+     */
+    fun issuePasswordResetLinkNow(user: User) {
+        val (email, rawToken) = issueResetToken(user)
+        passwordResetSender.send(email, rawToken)
+    }
+
+    /**
+     * 토큰을 발급해 저장한다. 이전 미사용 링크는 즉시 무효화된다.
+     *
+     * @return (수신자 이메일, 토큰 원문). 원문은 여기서만 볼 수 있고 DB에는 해시만 남는다.
+     */
+    private fun issueResetToken(user: User): Pair<String, String> {
         val now = OffsetDateTime.now()
         // 새 링크를 발급하면 이전 링크는 즉시 무효화한다.
         passwordResetTokenRepository.invalidateAllByUserId(user.id!!, now)
@@ -216,11 +256,7 @@ class AuthService(
                 expiresAt = now.plusMinutes(RESET_TOKEN_TTL_MINUTES),
             ),
         )
-        // 커밋 후에 보낸다. 지금 보내면 뒤에서 롤백됐을 때 토큰은 DB 에 없는데 메일은 이미
-        // 나간 상태가 된다. 사용자는 링크를 누르고 "만료된 링크입니다"를 보게 되는데,
-        // 방금 받은 메일이라 무엇이 잘못됐는지 짐작할 방법이 없다.
-        val email = user.email
-        AfterCommit.execute { passwordResetSender.send(email, rawToken) }
+        return user.email to rawToken
     }
 
     /**

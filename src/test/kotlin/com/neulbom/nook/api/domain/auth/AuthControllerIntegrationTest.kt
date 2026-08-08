@@ -1,6 +1,7 @@
 package com.neulbom.nook.api.domain.auth
 
 import com.neulbom.nook.api.support.AbstractIntegrationTest
+import com.neulbom.nook.api.support.ScenarioIsolation
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
@@ -19,6 +20,7 @@ import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
 
+@ScenarioIsolation
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class AuthControllerIntegrationTest : AbstractIntegrationTest() {

@@ -1,6 +1,7 @@
 package com.neulbom.nook.api.domain.subscription
 
 import com.neulbom.nook.api.support.AbstractIntegrationTest
+import com.neulbom.nook.api.support.ScenarioIsolation
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.MethodOrderer
@@ -23,6 +24,7 @@ import org.springframework.web.context.WebApplicationContext
  * 구독 정보 API 통합 테스트.
  * 구독 이력 없는 신규 사용자에게 FREE 플랜이 응답되는지 확인합니다.
  */
+@ScenarioIsolation
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class SubscriptionControllerIntegrationTest : AbstractIntegrationTest() {

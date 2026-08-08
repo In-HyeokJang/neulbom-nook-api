@@ -59,18 +59,6 @@ class DynamicSchedulerService {
     }
 
     /**
-     * 급수 간격과 지속 시간으로 스케줄을 직접 등록합니다.
-     * [CropCycleService]에서 작물 재배 사이클 시작 시 사용합니다.
-     *
-     * @param deviceId    기기 UUID
-     * @param intervalMin 급수 간격 (분)
-     * @param durationSec 급수 지속 시간 (초)
-     */
-    fun register(deviceId: UUID, intervalMin: Int, durationSec: Int) {
-        scheduleWatering(deviceId, intervalMin, durationSec)
-    }
-
-    /**
      * 기기의 급수 스케줄을 취소합니다.
      *
      * @param deviceId 취소할 기기 UUID
@@ -109,13 +97,19 @@ class DynamicSchedulerService {
      */
     private fun scheduleWatering(deviceId: UUID, intervalMin: Int, durationSec: Int) {
         cancel(deviceId)
+        val interval = Duration.ofMinutes(intervalMin.toLong())
+        // ★ 첫 실행을 "지금 + 한 주기 뒤"로 잡는다.
+        //   예전에는 등록 10초 뒤였는데, 등록은 설정 저장·작물 등록·앱 재시작마다 일어난다.
+        //   즉 "설정을 저장하면 10초 뒤 물이 나간다"였고, 서버를 재배포할 때마다 모든 기기에
+        //   급수가 한 번씩 나갔다. 설정을 만지는 행위 자체가 급수 트리거여서는 안 된다.
         val future = scheduler.scheduleAtFixedRate(
             buildTask(deviceId, durationSec),
-            Instant.now().plusSeconds(INITIAL_DELAY_SEC),
-            Duration.ofMinutes(intervalMin.toLong()),
+            Instant.now().plus(interval),
+            interval,
         )
         tasks[deviceId] = future
-        log.info("급수 스케줄 등록 완료. deviceId={}, interval={}min, duration={}sec", deviceId, intervalMin, durationSec)
+        log.info("급수 스케줄 등록 완료. deviceId={}, interval={}min, duration={}sec, 첫 실행={}",
+            deviceId, intervalMin, durationSec, Instant.now().plus(interval))
     }
 
     /**
@@ -129,7 +123,10 @@ class DynamicSchedulerService {
     private fun buildTask(deviceId: UUID, durationSec: Int): Runnable = Runnable {
         runCatching {
             // ObjectMapper 의존성 없이 직접 JSON 조립
-            val payload = """{"action":"water","duration":$durationSec}"""
+            // ★ src="schedule" — 기기가 "사람이 누른 급수"와 "시계가 울린 급수"를 구분하게 한다.
+            //   펌웨어는 schedule 명령에만 토양수분·쿨다운·잠금 게이트를 적용한다. 이 필드가
+            //   없으면 기기는 둘을 구분할 수 없어 젖은 흙에도 시간마다 물을 붓는다.
+            val payload = """{"action":"water","duration":$durationSec,"src":"schedule"}"""
             val publisher = mqttPublisher
             if (publisher != null) {
                 publisher.publishCommand(deviceId, payload)
@@ -138,12 +135,11 @@ class DynamicSchedulerService {
                 log.warn("MQTT 비활성화 상태 — 급수 명령 스킵. deviceId={}", deviceId)
             }
         }.onFailure {
-            log.error("급수 명령 발행 실패. deviceId={}", deviceId, it)
+            // 여기서 삼키는 것은 의도된 것이다. 스케줄 급수에는 다음 주기가 있고, 예외가
+            // ScheduledFuture 밖으로 나가면 그 기기의 스케줄이 통째로 취소된다 —
+            // 브로커가 잠깐 끊긴 대가로 급수가 영원히 멈춘다.
+            // 다만 사용자는 이 실패를 알 방법이 여전히 없다. 그건 알림 채널(X-3)의 몫이다.
+            log.error("급수 명령 발행 실패 — 다음 주기에 재시도됨. deviceId={}", deviceId, it)
         }
-    }
-
-    companion object {
-        /** 스케줄 등록 후 첫 실행까지의 초기 지연 (초) */
-        private const val INITIAL_DELAY_SEC = 10L
     }
 }

@@ -1,6 +1,8 @@
 package com.neulbom.nook.api.domain.admin
 
 import com.neulbom.nook.api.domain.admin.dto.AdminUserResponse
+import com.neulbom.nook.api.domain.admin.dto.PasswordResetTriggerResponse
+import com.neulbom.nook.api.domain.auth.AuthService
 import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
 import org.springframework.data.domain.Page
@@ -18,10 +20,8 @@ class AdminUserService(
     private val adminAuditService: com.neulbom.nook.api.domain.admin.AdminAuditService,
     private val refreshTokenRepository: com.neulbom.nook.api.domain.auth.RefreshTokenRepository,
     private val deviceService: com.neulbom.nook.api.domain.device.DeviceService,
-    private val passwordEncoder: org.springframework.security.crypto.password.PasswordEncoder,
+    private val authService: AuthService,
 ) {
-    private val secureRandom = java.security.SecureRandom()
-
     fun list(q: String?, pageable: Pageable): Page<AdminUserResponse> =
         userRepository.searchForAdmin(q, pageable).map(AdminUserResponse::from)
 
@@ -82,25 +82,46 @@ class AdminUserService(
         )
     }
 
+    /**
+     * 비밀번호 강제 초기화 — 대상에게 **재설정 메일을 보낸다**. 비밀번호 자체는 건드리지 않는다.
+     *
+     * 관리자가 평문 임시 비밀번호를 발급받는 방식은 쓰지 않는다. 그 방식이면 관리자가 사용자의
+     * 로그인 수단을 알게 되고(사실상 사칭 가능), 그 평문이 관리자 화면·전달 경로(카톡·메모)에
+     * 그대로 남는다. 새 비밀번호는 본인만 정할 수 있어야 한다.
+     *
+     * 기존 세션은 여기서 끊는다 — 계정 탈취 대응으로 눌렀을 때 공격자 세션이 재설정 완료까지
+     * 살아있으면 안 된다. 비밀번호는 그대로이므로 본인은 다시 로그인할 수 있다.
+     */
     @Transactional
-    fun resetPassword(actorId: UUID, targetId: UUID, ip: String?): String {
+    fun resetPassword(actorId: UUID, targetId: UUID, ip: String?): PasswordResetTriggerResponse {
         val actor = loadUser(actorId)
         val target = loadUser(targetId)
-        val temp = generateTempPassword()
-        target.passwordHash = passwordEncoder.encode(temp)!!
+        if (target.isDeleted) {
+            throw BusinessException(
+                "USER_DELETED",
+                "삭제된 계정에는 재설정 메일을 보낼 수 없습니다.",
+                HttpStatus.CONFLICT,
+            )
+        }
         refreshTokenRepository.deleteAllByUserId(targetId) // 기존 세션 무효화
+
+        // 발송을 마지막에 둔다. 실패하면 MailDeliveryException 이 올라가 이 트랜잭션이
+        // 통째로 롤백되고 관리자는 502 를 받는다 — "메일 보냈습니다"라고 해 놓고 실제로는
+        // 안 간 상태(그래서 사용자가 오지 않는 메일을 기다리는 상태)를 만들지 않기 위해서다.
+        // 롤백되면 아무 일도 없었던 것이 되므로 관리자는 그대로 다시 누르면 된다.
+        authService.issuePasswordResetLinkNow(target)
+
+        // 감사 기록은 발송이 실제로 된 뒤에 남긴다. 앞에 두면 나가지 않은 메일이
+        // "보냈음"으로 기록된다. (이 기록은 REQUIRES_NEW 라 롤백돼도 살아남는다.)
         adminAuditService.record(
             adminId = actorId, adminEmail = actor.email,
             action = AuditAction.USER_PASSWORD_RESET, targetType = "USER", targetId = targetId,
-            detail = null, ip = ip, // 임시 비번은 로그에 남기지 않는다.
+            detail = """{"method":"RESET_LINK"}""", ip = ip, // 토큰은 로그에 남기지 않는다.
         )
-        return temp
-    }
-
-    /** 관리자용 임시 비밀번호(12자, 영숫자). 암호학적 난수(SecureRandom) 사용. */
-    private fun generateTempPassword(): String {
-        val chars = ('A'..'Z') + ('a'..'z') + ('0'..'9')
-        return (1..12).map { chars[secureRandom.nextInt(chars.size)] }.joinToString("")
+        return PasswordResetTriggerResponse(
+            email = target.email,
+            expiresInMinutes = AuthService.RESET_TOKEN_TTL_MINUTES,
+        )
     }
 
     /** 관리자가 자기 자신에게 위험한 조치(강등/정지/삭제)를 하는 것을 막는다. */

@@ -1,6 +1,7 @@
 package com.neulbom.nook.api.domain.device
 
 import com.neulbom.nook.api.support.AbstractIntegrationTest
+import com.neulbom.nook.api.support.ScenarioIsolation
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
@@ -32,6 +33,7 @@ import org.springframework.web.context.WebApplicationContext
  * 6. 빈 이름으로 기기 등록 — 400
  * 7. 존재하지 않는 기기 조회 — 404
  */
+@ScenarioIsolation
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class DeviceControllerIntegrationTest : AbstractIntegrationTest() {
@@ -96,6 +98,8 @@ class DeviceControllerIntegrationTest : AbstractIntegrationTest() {
             .andExpect(jsonPath("$.data").isArray)
             .andExpect(jsonPath("$.data.length()").value(1))
             .andExpect(jsonPath("$.data[0].name").value("베란다 기기"))
+            // 목록에도 device_key 는 실리지 않는다 — API-4
+            .andExpect(jsonPath("$.data[0].deviceKey").doesNotExist())
     }
 
     @Test
@@ -108,8 +112,8 @@ class DeviceControllerIntegrationTest : AbstractIntegrationTest() {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data.id").value(registeredDeviceId))
-            // 단건 조회 시 device_key 마스킹 확인
-            .andExpect(jsonPath("$.data.deviceKey").value(org.hamcrest.Matchers.containsString("...")))
+            // 조회 응답에는 device_key 가 아예 없어야 한다(마스킹된 값도 안 됨) — API-4
+            .andExpect(jsonPath("$.data.deviceKey").doesNotExist())
     }
 
     @Test

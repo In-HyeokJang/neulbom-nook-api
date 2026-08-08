@@ -83,13 +83,16 @@ class ProvisioningService(
      * @param userId  현재 로그인 사용자 ID
      * @param rawCode 입력된 claim code(하이픈·대소문자 무관)
      * @param name    기기 이름(선택, 미입력 시 기본값)
-     * @return 연결된 기기 정보 (device_key는 마스킹 — 사용자에게 raw 노출 금지)
+     * @return 연결된 기기 정보 (device_key 미포함 — 사용자에게 노출 금지)
      * @throws BusinessException 코드 없음(404) / 이미 사용됨(409) / 사용자 없음(404) / 기기 없음(404)
      */
     @Transactional
     fun claim(userId: UUID, rawCode: String, name: String?): DeviceResponse {
         val code = normalizeClaimCode(rawCode)
-        val provisioning = provisioningRepository.findByClaimCode(code)
+        // 잠그고 읽는다. 아래의 "이미 쓴 코드인가" 검사와 그 뒤의 쓰기가 한 덩어리로 돌아야
+        // 같은 코드로 동시에 들어온 두 요청이 둘 다 통과하는 일이 없다.
+        // 잠금 없이 두면 둘 다 성공 응답을 받고, 기기 주인은 나중에 커밋한 쪽 하나뿐이다.
+        val provisioning = provisioningRepository.findByClaimCodeForUpdate(code)
             ?: throw BusinessException("CLAIM_CODE_NOT_FOUND", "등록 코드를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
         if (provisioning.isClaimed) {
             throw BusinessException("CLAIM_CODE_ALREADY_USED", "이미 등록에 사용된 코드입니다.", HttpStatus.CONFLICT)
@@ -109,7 +112,7 @@ class ProvisioningService(
         provisioning.claimedDeviceId = device.id
 
         // 사용자에게 raw device_key를 노출하지 않는다(프로비저닝 모델의 핵심).
-        return DeviceResponse.from(device, maskKey = true)
+        return DeviceResponse.from(device)
     }
 
     /**
@@ -121,9 +124,9 @@ class ProvisioningService(
      */
     @Transactional
     fun reissue(actorId: UUID, provisioningId: UUID, ip: String?): ReissueResponse {
-        val provisioning = provisioningRepository.findById(provisioningId).orElseThrow {
-            BusinessException("PROVISIONING_NOT_FOUND", "발급 기록을 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
-        }
+        // claim 과 같은 행을 건드리므로 같은 잠금을 쓴다. 진행 중인 claim 이 있으면 기다린다.
+        val provisioning = provisioningRepository.findByIdForUpdate(provisioningId)
+            ?: throw BusinessException("PROVISIONING_NOT_FOUND", "발급 기록을 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
         val actor = userRepository.findById(actorId).orElseThrow {
             BusinessException("USER_NOT_FOUND", "사용자를 찾을 수 없습니다.", HttpStatus.NOT_FOUND)
         }

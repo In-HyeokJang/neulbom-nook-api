@@ -1,5 +1,7 @@
 package com.neulbom.nook.api.domain.admin
 
+import com.neulbom.nook.api.domain.auth.AuthService
+import com.neulbom.nook.api.domain.auth.PasswordResetTokenRepository
 import com.neulbom.nook.api.domain.user.User
 import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.jwt.JwtTokenProvider
@@ -25,6 +27,7 @@ class AdminUserDeletePasswordIntegrationTest : AbstractIntegrationTest() {
     @Autowired private lateinit var context: WebApplicationContext
     @Autowired private lateinit var userRepository: UserRepository
     @Autowired private lateinit var passwordEncoder: PasswordEncoder
+    @Autowired private lateinit var resetTokenRepository: PasswordResetTokenRepository
     @Autowired private lateinit var jwt: JwtTokenProvider
     private lateinit var mockMvc: MockMvc
     private lateinit var adminToken: String
@@ -46,16 +49,31 @@ class AdminUserDeletePasswordIntegrationTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `비밀번호 강제 초기화는 임시 비번을 반환하고 해시가 바뀐다`() {
+    fun `비밀번호 강제 초기화는 재설정 토큰을 발급하고 기존 비밀번호는 그대로 둔다`() {
         val target = userRepository.save(User(email = "pw-target@nook.com", passwordHash = passwordEncoder.encode("oldpass1")!!, nickname = "비번대상", role = "USER"))
-        val res = mockMvc.perform(
+        mockMvc.perform(
             post("/api/v1/admin/users/${target.id}/password-reset").header("Authorization", "Bearer $adminToken"),
         )
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.temporaryPassword").exists())
-            .andReturn()
-        val temp = Regex(""""temporaryPassword"\s*:\s*"([^"]+)"""").find(res.response.contentAsString)!!.groupValues[1]
+            .andExpect(jsonPath("$.data.email").value("pw-target@nook.com"))
+            .andExpect(jsonPath("$.data.expiresInMinutes").value(AuthService.RESET_TOKEN_TTL_MINUTES))
+            // 응답에 로그인 수단이 실려서는 안 된다 — 이 방식으로 바꾼 이유 자체다.
+            .andExpect(jsonPath("$.data.temporaryPassword").doesNotExist())
+
         val updated = userRepository.findById(target.id!!).get()
-        assertTrue(passwordEncoder.matches(temp, updated.passwordHash))
+        assertTrue(passwordEncoder.matches("oldpass1", updated.passwordHash), "비밀번호는 본인만 바꿀 수 있어야 한다")
+        assertEquals(1, resetTokenRepository.findAll().count { it.user.id == target.id && it.usedAt == null })
+    }
+
+    @Test
+    fun `삭제된 계정에는 재설정 메일을 보내지 않는다`() {
+        val target = userRepository.save(
+            User(email = "pw-deleted@nook.com", passwordHash = "x", nickname = "삭제된비번대상", role = "USER", isDeleted = true),
+        )
+        mockMvc.perform(
+            post("/api/v1/admin/users/${target.id}/password-reset").header("Authorization", "Bearer $adminToken"),
+        )
+            .andExpect(status().isConflict)
+        assertEquals(0, resetTokenRepository.findAll().count { it.user.id == target.id })
     }
 }

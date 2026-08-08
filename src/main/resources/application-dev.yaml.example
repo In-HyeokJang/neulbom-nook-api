@@ -24,8 +24,13 @@ spring:
         format_sql: true
   flyway:
     enabled: true
-    # dev/V99__sample_data.sql 포함 — 로컬 개발용 데모 데이터 (demo@nook.com / password1)
-    locations: classpath:db/migration,classpath:db/migration/dev
+    # db/sample/V99__sample_data.sql 포함 — 로컬 개발용 데모 데이터 (demo@nook.com / password1).
+    #
+    # 샘플은 db/migration **밖에** 있다. 예전에는 db/migration/dev/ 에 두고 "prod 는
+    # locations 로 제외된다"고 적어 뒀는데, Flyway 는 location 을 재귀적으로 훑으므로
+    # 그 제외는 성립하지 않았다 — 비밀번호가 공개된 데모 계정이 운영에도 만들어졌다.
+    # 이제 이 줄을 직접 적은 사람만 샘플을 받는다.
+    locations: classpath:db/migration,classpath:db/sample
     # V99(샘플데이터)가 V9보다 먼저 적용된 이력이 있어 out-of-order 필수
     out-of-order: true
 

@@ -4,6 +4,7 @@ import com.neulbom.nook.api.domain.device.dto.DeviceSettingRequest
 import com.neulbom.nook.api.domain.device.dto.DeviceSettingResponse
 import com.neulbom.nook.api.global.exception.BusinessException
 import com.neulbom.nook.api.global.scheduler.DynamicSchedulerService
+import com.neulbom.nook.api.global.transaction.AfterCommit
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
@@ -98,8 +99,10 @@ class DeviceSettingService(
             ),
         )
 
-        // 스케줄러 등록/변경 (isActive=false면 취소)
-        dynamicSchedulerService.register(deviceId, setting)
+        // 스케줄러 등록/변경 (isActive=false면 취소).
+        // 커밋 후로 미룬다 — 여기서 바로 걸면 뒤에서 롤백됐을 때 저장되지 않은 설정으로
+        // 물이 나간다. 화면에는 옛 설정이, 기기에는 새 주기가 걸린 상태가 된다.
+        AfterCommit.execute { dynamicSchedulerService.register(deviceId, setting) }
         return DeviceSettingResponse.from(setting)
     }
 

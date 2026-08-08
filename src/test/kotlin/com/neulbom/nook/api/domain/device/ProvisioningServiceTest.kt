@@ -1,10 +1,12 @@
 package com.neulbom.nook.api.domain.device
 
 import com.neulbom.nook.api.domain.admin.AdminAuditService
+import com.neulbom.nook.api.domain.device.dto.DeviceResponse
 import com.neulbom.nook.api.domain.user.User
 import com.neulbom.nook.api.domain.user.UserRepository
 import com.neulbom.nook.api.global.exception.BusinessException
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -85,7 +87,7 @@ class ProvisioningServiceTest {
     @Test
     fun `claim throws 404 when code unknown`() {
         // given — 정규화 후 조회했을 때 없음
-        `when`(provisioningRepository.findByClaimCode("ABCD2345")).thenReturn(null)
+        `when`(provisioningRepository.findByClaimCodeForUpdate("ABCD2345")).thenReturn(null)
 
         // when & then — 하이픈/소문자 입력도 정규화되어 조회된다
         val ex = assertThrows(BusinessException::class.java) {
@@ -102,7 +104,7 @@ class ProvisioningServiceTest {
             claimCode = "ABCD2345",
             claimedAt = OffsetDateTime.now(),
         )
-        `when`(provisioningRepository.findByClaimCode("ABCD2345")).thenReturn(prov)
+        `when`(provisioningRepository.findByClaimCodeForUpdate("ABCD2345")).thenReturn(prov)
 
         // when & then
         val ex = assertThrows(BusinessException::class.java) {
@@ -115,7 +117,7 @@ class ProvisioningServiceTest {
     fun `claim throws 404 when user not found`() {
         // given
         val prov = DeviceProvisioning(deviceKey = "k".repeat(32), claimCode = "ABCD2345")
-        `when`(provisioningRepository.findByClaimCode("ABCD2345")).thenReturn(prov)
+        `when`(provisioningRepository.findByClaimCodeForUpdate("ABCD2345")).thenReturn(prov)
         `when`(userRepository.findById(userId)).thenReturn(Optional.empty())
 
         // when & then
@@ -130,7 +132,7 @@ class ProvisioningServiceTest {
         // given — A2: 배치 발급 시 이미 만들어진 미claim(user=null) Device가 device_key로 조회된다
         val rawKey = "abcdef0123456789abcdef0123456789" // 32자
         val prov = DeviceProvisioning(deviceKey = rawKey, claimCode = "ABCD2345")
-        `when`(provisioningRepository.findByClaimCode("ABCD2345")).thenReturn(prov)
+        `when`(provisioningRepository.findByClaimCodeForUpdate("ABCD2345")).thenReturn(prov)
         `when`(userRepository.findById(userId))
             .thenReturn(Optional.of(User(email = "u@test.com", passwordHash = "hash", nickname = "n")))
         val preCreatedDevice = Device(user = null, name = "새 화분", deviceKey = rawKey)
@@ -145,9 +147,26 @@ class ProvisioningServiceTest {
         assertNotNull(preCreatedDevice.user) // 새로 만들지 않고 기존 Device에 주인만 붙었다
         assertNotNull(prov.claimedAt)
         assertNotNull(prov.claimedDeviceId)
-        // 사용자에게 raw device_key를 노출하지 않는다(마스킹)
-        assertTrue(res.deviceKey != rawKey)
-        assertTrue(res.deviceKey.contains("..."))
+        // 사용자에게 device_key 를 아예 넘기지 않는다 — DeviceResponse 에 그 필드가 없다(API-4).
+        // 마스킹된 값도 실어 보내지 않으므로, raw 유출 여부를 여기서 확인할 대상 자체가 사라졌다.
+        assertFalse(
+            DeviceResponse::class.java.declaredFields.any { it.name == "deviceKey" },
+            "조회 DTO에 deviceKey 필드가 다시 생겼습니다. 목록/단건 응답으로 인증키가 새어 나갑니다.",
+        )
+    }
+
+    @Test
+    fun `claim 은 잠금 조회로 코드를 읽는다 — 잠금 없는 조회를 쓰면 동시 등록이 둘 다 통과한다`() {
+        // 이 테스트가 지키는 것은 "어떤 메서드를 부르는가" 하나다. 평소라면 구현 세부지만,
+        // 여기서는 잠금 여부가 곧 정확성이고 그 차이가 단위 테스트로는 달리 드러나지 않는다
+        // (모킹된 리포지토리는 두 메서드가 똑같이 동작한다).
+        `when`(provisioningRepository.findByClaimCodeForUpdate("ABCD2345")).thenReturn(null)
+
+        assertThrows(BusinessException::class.java) { service.claim(userId, "abcd-2345", null) }
+
+        org.mockito.Mockito.verify(provisioningRepository).findByClaimCodeForUpdate("ABCD2345")
+        org.mockito.Mockito.verify(provisioningRepository, org.mockito.Mockito.never())
+            .findByClaimCode(anyString())
     }
 
     @Test
@@ -155,7 +174,7 @@ class ProvisioningServiceTest {
         // given — 선생성 Device의 기본 이름("새 화분")이 그대로 유지된다
         val deviceKey = "abcdef0123456789abcdef0123456789"
         val prov = DeviceProvisioning(deviceKey = deviceKey, claimCode = "ABCD2345")
-        `when`(provisioningRepository.findByClaimCode("ABCD2345")).thenReturn(prov)
+        `when`(provisioningRepository.findByClaimCodeForUpdate("ABCD2345")).thenReturn(prov)
         `when`(userRepository.findById(userId))
             .thenReturn(Optional.of(User(email = "u@test.com", passwordHash = "hash", nickname = "n")))
         val preCreatedDevice = Device(user = null, name = "새 화분", deviceKey = deviceKey)

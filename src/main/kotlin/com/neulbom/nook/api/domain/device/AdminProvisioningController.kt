@@ -3,6 +3,7 @@ package com.neulbom.nook.api.domain.device
 import com.neulbom.nook.api.domain.device.dto.AdminProvisioningListItem
 import com.neulbom.nook.api.domain.device.dto.ReissueResponse
 import com.neulbom.nook.api.global.response.ApiResponse
+import com.neulbom.nook.api.global.web.ClientIpResolver
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.domain.Page
@@ -24,6 +25,8 @@ import java.util.UUID
 class AdminProvisioningController(
     private val provisioningQueryService: ProvisioningQueryService,
     private val provisioningService: ProvisioningService,
+    // Caddy 뒤라 remoteAddr 은 프록시 주소다. 감사 로그에는 실제 관리자 IP가 남아야 한다.
+    private val clientIpResolver: ClientIpResolver,
 ) {
     @GetMapping
     fun list(
@@ -35,7 +38,7 @@ class AdminProvisioningController(
 
     @PostMapping("/{id}/reissue")
     fun reissue(@PathVariable id: UUID, httpRequest: HttpServletRequest): ApiResponse<ReissueResponse> =
-        ApiResponse.ok(provisioningService.reissue(currentAdminId(), id, httpRequest.remoteAddr))
+        ApiResponse.ok(provisioningService.reissue(currentAdminId(), id, clientIpResolver.resolve(httpRequest)))
 
     private fun currentAdminId(): UUID =
         UUID.fromString(SecurityContextHolder.getContext().authentication!!.name)

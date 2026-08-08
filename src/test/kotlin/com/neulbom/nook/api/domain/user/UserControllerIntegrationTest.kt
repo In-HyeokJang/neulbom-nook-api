@@ -1,6 +1,7 @@
 package com.neulbom.nook.api.domain.user
 
 import com.neulbom.nook.api.support.AbstractIntegrationTest
+import com.neulbom.nook.api.support.ScenarioIsolation
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.MethodOrderer
@@ -23,6 +24,7 @@ import org.springframework.web.context.WebApplicationContext
 /**
  * 사용자 프로필 API 통합 테스트.
  */
+@ScenarioIsolation
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class UserControllerIntegrationTest : AbstractIntegrationTest() {

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.InjectMocks
 import org.mockito.Mock
 import org.mockito.Mockito.*
@@ -23,6 +24,7 @@ class CropCycleServiceTest {
 
     @Mock private lateinit var cropCycleRepository: CropCycleRepository
     @Mock private lateinit var deviceRepository: DeviceRepository
+    @Mock private lateinit var deviceSettingRepository: DeviceSettingRepository
     @Mock private lateinit var dynamicSchedulerService: DynamicSchedulerService
 
     @InjectMocks private lateinit var cropCycleService: CropCycleService
@@ -44,9 +46,11 @@ class CropCycleServiceTest {
         // given
         val request = CropCycleStartRequest(cropType = "상추", waterIntervalMin = 60, waterDurationSec = 5)
         val savedCycle = createCycle(mockDevice, "상추", 60, 5)
+        val existingSetting = createSetting(mockDevice, "이전작물", 120, 10, isActive = false)
         `when`(deviceRepository.findByIdAndUserId(deviceId, userId)).thenReturn(mockDevice)
         `when`(cropCycleRepository.findCurrentByDeviceId(deviceId)).thenReturn(null)
         `when`(cropCycleRepository.save(any(CropCycle::class.java))).thenReturn(savedCycle)
+        `when`(deviceSettingRepository.findByDeviceId(deviceId)).thenReturn(existingSetting)
 
         // when
         val result = cropCycleService.startNewCycle(deviceId, userId, request)
@@ -54,7 +58,50 @@ class CropCycleServiceTest {
         // then
         assertEquals("상추", result.cropType)
         assertTrue(result.isCurrentlyCultivating)
-        verify(dynamicSchedulerService).register(deviceId, 60, 5)
+        // 스케줄은 반드시 DeviceSetting 을 거쳐 등록된다 — 그래야 앱 재시작 시 복원된다
+        assertEquals("상추", existingSetting.cropType)
+        assertEquals(60, existingSetting.waterIntervalMin)
+        assertEquals(5, existingSetting.waterDurationSec)
+        verify(dynamicSchedulerService).register(deviceId, existingSetting)
+    }
+
+    @Test
+    fun `startNewCycle creates DeviceSetting when device has none`() {
+        // given — 설정이 아직 없는 기기
+        val request = CropCycleStartRequest(cropType = "바질", waterIntervalMin = 180, waterDurationSec = 7)
+        `when`(deviceRepository.findByIdAndUserId(deviceId, userId)).thenReturn(mockDevice)
+        `when`(cropCycleRepository.findCurrentByDeviceId(deviceId)).thenReturn(null)
+        `when`(cropCycleRepository.save(any(CropCycle::class.java))).thenReturn(createCycle(mockDevice, "바질", 180, 7))
+        `when`(deviceSettingRepository.findByDeviceId(deviceId)).thenReturn(null)
+        `when`(deviceSettingRepository.save(any(DeviceSetting::class.java)))
+            .thenAnswer { it.getArgument<DeviceSetting>(0) }
+
+        // when
+        cropCycleService.startNewCycle(deviceId, userId, request)
+
+        // then — 새 DeviceSetting 이 만들어지고 그것으로 등록된다
+        verify(deviceSettingRepository).save(any(DeviceSetting::class.java))
+        verify(dynamicSchedulerService).register(eq(deviceId), any(DeviceSetting::class.java))
+    }
+
+    @Test
+    fun `startNewCycle with isActive false cancels schedule via setting`() {
+        // given — 시간표 급수를 끈 채 작물만 등록하는 경우
+        val request = CropCycleStartRequest(
+            cropType = "상추", waterIntervalMin = 60, waterDurationSec = 5, isActive = false,
+        )
+        val setting = createSetting(mockDevice, "상추", 60, 5, isActive = true)
+        `when`(deviceRepository.findByIdAndUserId(deviceId, userId)).thenReturn(mockDevice)
+        `when`(cropCycleRepository.findCurrentByDeviceId(deviceId)).thenReturn(null)
+        `when`(cropCycleRepository.save(any(CropCycle::class.java))).thenReturn(createCycle(mockDevice, "상추", 60, 5))
+        `when`(deviceSettingRepository.findByDeviceId(deviceId)).thenReturn(setting)
+
+        // when
+        cropCycleService.startNewCycle(deviceId, userId, request)
+
+        // then — 작물 등록이 사용자가 꺼둔 토글을 되켜지 않는다
+        assertFalse(setting.isActive)
+        verify(dynamicSchedulerService).register(deviceId, setting)
     }
 
     @Test
@@ -63,9 +110,11 @@ class CropCycleServiceTest {
         val request = CropCycleStartRequest(cropType = "토마토", waterIntervalMin = 120, waterDurationSec = 10)
         val existingCycle = createCycle(mockDevice, "상추", 60, 5)
         val newCycle = createCycle(mockDevice, "토마토", 120, 10)
+        val setting = createSetting(mockDevice, "상추", 60, 5, isActive = true)
         `when`(deviceRepository.findByIdAndUserId(deviceId, userId)).thenReturn(mockDevice)
         `when`(cropCycleRepository.findCurrentByDeviceId(deviceId)).thenReturn(existingCycle)
         `when`(cropCycleRepository.save(any(CropCycle::class.java))).thenReturn(newCycle)
+        `when`(deviceSettingRepository.findByDeviceId(deviceId)).thenReturn(setting)
 
         // when
         cropCycleService.startNewCycle(deviceId, userId, request)
@@ -73,7 +122,9 @@ class CropCycleServiceTest {
         // then — 기존 작물 수확 처리 확인
         assertNotNull(existingCycle.harvestedAt)
         assertFalse(existingCycle.isActive)
-        verify(dynamicSchedulerService).register(deviceId, 120, 10)
+        assertEquals(120, setting.waterIntervalMin)
+        assertEquals(10, setting.waterDurationSec)
+        verify(dynamicSchedulerService).register(deviceId, setting)
     }
 
     @Test
@@ -94,8 +145,10 @@ class CropCycleServiceTest {
     fun `harvestCurrent sets harvestedAt and cancels scheduler`() {
         // given
         val cycle = createCycle(mockDevice, "상추", 60, 5)
+        val setting = createSetting(mockDevice, "상추", 60, 5, isActive = true)
         `when`(deviceRepository.findByIdAndUserId(deviceId, userId)).thenReturn(mockDevice)
         `when`(cropCycleRepository.findCurrentByDeviceId(deviceId)).thenReturn(cycle)
+        `when`(deviceSettingRepository.findByDeviceId(deviceId)).thenReturn(setting)
 
         // when
         val result = cropCycleService.harvestCurrent(deviceId, userId)
@@ -104,6 +157,8 @@ class CropCycleServiceTest {
         assertNotNull(result.harvestedAt)
         assertFalse(result.isActive)
         assertFalse(result.isCurrentlyCultivating)
+        // DeviceSetting 도 함께 꺼져야 앱 재시작 시 스케줄이 되살아나지 않는다
+        assertFalse(setting.isActive)
         verify(dynamicSchedulerService).cancel(deviceId)
     }
 
@@ -137,6 +192,20 @@ class CropCycleServiceTest {
     }
 
     // ── 헬퍼 ──────────────────────────────────────────────────────
+
+    private fun createSetting(
+        device: Device,
+        cropType: String,
+        intervalMin: Int = 60,
+        durationSec: Int = 5,
+        isActive: Boolean = true,
+    ): DeviceSetting = DeviceSetting(
+        device = device,
+        cropType = cropType,
+        waterIntervalMin = intervalMin,
+        waterDurationSec = durationSec,
+        isActive = isActive,
+    )
 
     private fun createCycle(device: Device, cropType: String, intervalMin: Int = 60, durationSec: Int = 5): CropCycle {
         return CropCycle(

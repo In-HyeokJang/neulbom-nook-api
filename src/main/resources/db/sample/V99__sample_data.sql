@@ -1,8 +1,17 @@
 -- V99__sample_data.sql
--- 개발/스테이징 확인용 데모 데이터
--- ⚠️  운영 서버에는 실행하지 않도록 주의 (flyway.locations 분리 or docker-compose 환경변수로 제어)
+-- 개발 확인용 데모 데이터
 --
 -- 데모 계정: demo@nook.com / password1
+--
+-- ⚠️ 이 파일은 `db/migration` **밖에** 있다. 예전에는 `db/migration/dev/` 에 두고
+--    "prod 는 locations: classpath:db/migration 이라 제외된다"고 적어 뒀는데, 그건 사실이
+--    아니었다. Flyway 는 location 을 **재귀적으로** 훑기 때문에 `db/migration` 은
+--    `db/migration/dev` 를 포함한다. 즉 이 파일은 운영에서도 실행됐다 —
+--    비밀번호가 공개된 계정이 운영 DB에 만들어졌다는 뜻이다.
+--
+--    이제 이 경로는 로컬 `application-dev.yaml` 이 직접 적어 넣을 때만 적용된다
+--    (`application-dev.yaml.example` 참고). 기본값(`application.yaml`)은
+--    `classpath:db/migration` 하나뿐이라, 설정을 빠뜨리면 샘플이 안 들어가는 쪽으로 실패한다.
 
 -- pgcrypto 확장 활성화 (BCrypt 해시 생성에 필요)
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

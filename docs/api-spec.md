@@ -59,11 +59,20 @@ X-Device-Key: {deviceKey}
 | `INVALID_CREDENTIALS` | 401 | 이메일 또는 비밀번호 불일치 |
 | `INVALID_TOKEN` | 401 | 유효하지 않은 Refresh 토큰 |
 | `TOKEN_EXPIRED` | 401 | 만료된 Refresh 토큰 |
-| `RATE_LIMIT_EXCEEDED` | 429 | 로그인 시도 횟수 초과 (IP 기준 15분 내 5회) |
+| `RATE_LIMIT_EXCEEDED` | 429 | IP 기준 요청 횟수 초과 (아래 *레이트리밋* 표 참고) |
 | `DEVICE_NOT_FOUND` | 404 | 기기를 찾을 수 없거나 권한 없음 |
 | `SETTING_NOT_FOUND` | 404 | 기기 설정을 찾을 수 없음 |
 | `USER_NOT_FOUND` | 404 | 사용자를 찾을 수 없음 |
 | `MQTT_DISABLED` | 503 | MQTT 서비스 비활성화 상태 |
+| `MQTT_PUBLISH_FAILED` | 503 | 브로커까지 명령을 넘기지 못함 |
+| `MAIL_DELIVERY_FAILED` | 502 | 메일 발송 실패 (관리자 강제 초기화 경로만 — 공개 재설정 요청은 계정 존재 노출 방지로 항상 성공 응답) |
+| `WATERING_COOLDOWN` | 429 | 수동 급수 쿨다운(10분) 중 |
+| `WATERING_DAILY_LIMIT` | 429 | 수동 급수 24시간 상한(180초 / 10회) 초과 |
+| `MALFORMED_REQUEST` | 400 | 요청 본문을 읽을 수 없음 (깨진 JSON·잘못된 인코딩·빈 본문·타입 불일치) |
+| `INVALID_PARAMETER` | 400 | 경로/쿼리 파라미터 타입 불일치 |
+| `MISSING_PARAMETER` | 400 | 필수 쿼리 파라미터 누락 |
+| `INVALID_TIME_RANGE` | 400 | 조회 시작이 종료보다 뒤 |
+| `TIME_RANGE_TOO_WIDE` | 400 | 조회 범위 초과 (raw 24시간 / 이력 366일) |
 | `INTERNAL_ERROR` | 500 | 서버 내부 오류 |
 
 ---
@@ -110,6 +119,25 @@ X-Device-Key: {deviceKey}
 
 인증 불필요.  
 ⚠️ IP 기준 **15분 내 5회** 초과 시 `429 RATE_LIMIT_EXCEEDED` 반환.
+
+### 레이트리밋
+
+IP 기준 슬라이딩 윈도우다. 규칙마다 통이 따로라 한쪽이 막혀도 다른 쪽은 영향을 받지 않는다.
+실제 IP는 `X-Forwarded-For`의 **마지막** 값에서 얻는다 — 앞쪽 값은 요청자가 위조할 수 있다.
+
+| 규칙 | 대상 | 상한 |
+|---|---|---|
+| login | `POST /auth/login` | 15분 5회 |
+| verify-password | `POST /auth/verify-password` | 15분 5회 |
+| find-email | `POST /auth/find-email` | 15분 5회 |
+| reset-request | `POST /auth/password/reset-request` | 15분 5회 |
+| password-reset | `POST /auth/password/reset` | 15분 10회 |
+| claim | `POST /devices/claim` | 15분 10회 |
+| availability | `GET /auth/check-email`, `GET /auth/check-nickname` | 15분 40회 |
+| command | `POST /devices/{id}/command` | 15분 60회 |
+
+> 급수(`water`) 명령에는 이와 별개로 기기 단위 상한이 걸린다 — 쿨다운 10분,
+> 직전 24시간 누적 180초·10회. 근거는 `WateringLimits` 참고.
 
 **요청**
 ```json
@@ -263,11 +291,13 @@ X-Device-Key: {deviceKey}
     "zone": "베란다1",
     "deviceKey": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
     "status": "OFFLINE",
-    "lastSeenAt": null,
     "createdAt": "2026-06-17T09:00:00+09:00"
   }
 }
 ```
+
+> `deviceKey` 원본은 **이 응답에서만** 나갑니다. 이후 어떤 조회에도 실리지 않으므로
+> (마스킹된 형태로도) 여기서 받아 두지 않으면 관리자 재발급 외에는 되찾을 수 없습니다.
 
 ---
 
@@ -275,7 +305,8 @@ X-Device-Key: {deviceKey}
 
 **인증**: `Authorization: Bearer {accessToken}`
 
-소프트 삭제된 기기는 제외됩니다. `deviceKey`는 마스킹 처리됩니다.
+소프트 삭제된 기기는 제외됩니다. `deviceKey`는 **응답에 포함되지 않습니다** — 마스킹된
+값도 나가지 않습니다. 이 값은 MQTT 인증 자격증명이고, 화면은 기기를 `id`로 다룹니다.
 
 **응답 200 OK**
 ```json
@@ -286,7 +317,6 @@ X-Device-Key: {deviceKey}
       "id": "550e8400-e29b-41d4-a716-446655440000",
       "name": "베란다 기기",
       "zone": "베란다1",
-      "deviceKey": "a1b2c3d4...c3d4",
       "status": "ONLINE",
       "lastSeenAt": "2026-06-17T09:30:00+09:00",
       "createdAt": "2026-06-17T09:00:00+09:00"
@@ -399,6 +429,12 @@ MQTT `nook/{deviceId}/command` 토픽으로 ESP32에 명령을 발행합니다.
 |----------|------|------|------|
 | `from` | ISO-8601 | O | 시작 일시 (`2026-06-17T00:00:00+09:00`) |
 | `to` | ISO-8601 | O | 종료 일시 |
+
+> **범위 상한 24시간.** 원본 데이터는 기기당 30초에 한 건씩 쌓이므로, 상한이 없으면
+> 날짜 하나를 잘못 적는 것만으로 수백만 행이 응답에 실린다. 더 긴 기간은
+> `/sensor/history` 가 시간별로 집계해서 준다(최대 366일).
+>
+> **오류**: `400 INVALID_TIME_RANGE`(시작이 종료보다 뒤), `400 TIME_RANGE_TOO_WIDE`(범위 초과)
 
 **응답 200 OK** (최신순 정렬)
 ```json

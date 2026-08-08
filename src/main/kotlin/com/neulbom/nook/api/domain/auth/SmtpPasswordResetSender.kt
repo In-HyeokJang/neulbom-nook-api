@@ -27,6 +27,18 @@ class SmtpPasswordResetSender(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /**
+     * 실패하면 [MailDeliveryException]을 던진다.
+     *
+     * 예전에는 여기서 삼켰다. 그래야 공개 재설정 요청이 계정 존재를 노출하지 않기 때문인데,
+     * 그 이유가 **관리자 강제 초기화에는 해당하지 않는다.** 관리자는 대상 계정이 있다는 걸
+     * 이미 알고 누른 것이고, 숨길 것이 없다. 그런데 실패를 삼키니 관리자 화면에는
+     * "메일 발송 완료"가 뜨고, 관리자는 그 말을 사용자에게 전달하고, 사용자는 오지 않는
+     * 메일을 기다린다. 아무도 무엇이 잘못됐는지 모른다.
+     *
+     * 삼킬지 말지는 **호출자가** 정한다 — 공개 경로는 삼키고(`AuthService`), 관리자 경로는
+     * 그대로 올린다. 발송 계층은 사실만 말한다.
+     */
     override fun send(email: String, rawToken: String) {
         val link = "$baseUrl?token=$rawToken"
         try {
@@ -40,8 +52,8 @@ class SmtpPasswordResetSender(
             mailSender.send(message)
             log.info("비밀번호 재설정 메일 발송 완료. to={}", email)
         } catch (e: Exception) {
-            // 계정 존재 노출 방지: 발송 실패해도 사용자 응답은 동일(성공)하게 두고, 원인은 로그로만 남긴다.
             log.error("비밀번호 재설정 메일 발송 실패. to={}", email, e)
+            throw MailDeliveryException(email, e)
         }
     }
 

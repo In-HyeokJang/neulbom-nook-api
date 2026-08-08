@@ -1,8 +1,10 @@
 package com.neulbom.nook.api.domain.device
 
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.time.Instant
@@ -15,6 +17,31 @@ interface DeviceProvisioningRepository : JpaRepository<DeviceProvisioning, UUID>
 
     /** 정규화된 claim_code로 프로비저닝 레코드를 조회합니다. */
     fun findByClaimCode(claimCode: String): DeviceProvisioning?
+
+    /**
+     * [findByClaimCode]와 같지만 그 행에 쓰기 잠금을 겁니다 (`SELECT ... FOR UPDATE`).
+     *
+     * claim 은 "읽고 → 사용됐는지 보고 → 주인을 붙이고 → 사용됨으로 표시"라, 잠그지 않으면
+     * 같은 코드로 동시에 들어온 두 요청이 **둘 다** 미사용으로 읽는다. 둘 다 성공 응답을
+     * 받지만 기기 주인은 나중에 커밋한 쪽 하나뿐이다. 먼저 등록한 사람은 "등록됐습니다"를
+     * 보고 나서 기기 목록에 아무것도 없는 상황을 겪는다.
+     *
+     * 코드 입력은 사람이 하는 일이라 흔한 상황은 아니다. 다만 등록이 안 되는 것 같아
+     * 버튼을 두 번 누르는 것만으로 재현되고, 그 결과가 "말없이 남의 것이 됨"이라 무겁다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM DeviceProvisioning p WHERE p.claimCode = :claimCode")
+    fun findByClaimCodeForUpdate(@Param("claimCode") claimCode: String): DeviceProvisioning?
+
+    /**
+     * [JpaRepository.findById]와 같지만 쓰기 잠금을 겁니다.
+     *
+     * 재발급은 device_key 를 바꾼다. claim 이 잠근 행을 재발급이 건드리려 하면 기다리게 해서,
+     * claim 이 방금 읽은 key 가 그 사이에 바뀌는 일을 막는다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM DeviceProvisioning p WHERE p.id = :id")
+    fun findByIdForUpdate(@Param("id") id: UUID): DeviceProvisioning?
 
     /** 동일 device_key 존재 여부 (생성 시 고유성 보장용). */
     fun existsByDeviceKey(deviceKey: String): Boolean

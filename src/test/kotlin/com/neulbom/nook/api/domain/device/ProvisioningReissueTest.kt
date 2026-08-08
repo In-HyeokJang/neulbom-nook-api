@@ -58,7 +58,7 @@ class ProvisioningReissueTest {
         val adminId = UUID.randomUUID()
         inject(admin, "id", adminId)
 
-        `when`(provisioningRepository.findById(provId)).thenReturn(Optional.of(prov))
+        `when`(provisioningRepository.findByIdForUpdate(provId)).thenReturn(prov)
         `when`(userRepository.findById(adminId)).thenReturn(Optional.of(admin))
         `when`(deviceRepository.findByDeviceKey(oldKey)).thenReturn(device)
         `when`(deviceRepository.existsByDeviceKeyAndIsActiveTrue(anyString())).thenReturn(false)
